@@ -1,0 +1,28 @@
+Experiment configuration (written automatically by imgproc)
+Run at: 2026-11-28 00:41:43
+
+Research question: How do filter type and neighbourhood size affect the removal
+of salt-and-pepper noise and the preservation of image detail?
+
+Hypothesis: the median filter gives a lower MSE / higher PSNR than the mean filter
+at every density, because impulse values are outliers that the median ignores while
+the mean spreads them into the neighbourhood. Larger (5x5) windows remove more noise
+at high densities but blur fine detail (higher edge-region MSE), so 3x3 should win at
+low densities and 5x5 may win at 20% density, especially on smooth images.
+
+Independent variables: filter type, neighbourhood size, noise density, image
+Dependent variables:   MSE, PSNR, SSIM, MAE, edge-region MSE, flat-region MSE, time
+Controlled: same noisy image for every filter, fixed seeds, replicate border policy
+
+Images:
+  [0] data/smooth.pgm
+  [1] data/edges.pgm
+  [2] data/texture.pgm
+Noise densities: 0.05 0.10 0.20
+Neighbourhood sizes: 3x3 5x5
+Filters: mean, median, gaussian (extension)
+Gaussian sigma: 1.000
+Seed for image i, density j: 20261128 + 1000*i + j
+Timing repetitions per configuration: 5 (wall clock, high-resolution timer)
+Edge pixels: Sobel magnitude of the CLEAN image >= 20.0 gray levels/pixel
+Boundary policy: replication. PSNR = 10 log10(MAX^2/MSE); 'inf' when MSE = 0.

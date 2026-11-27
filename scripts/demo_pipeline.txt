@@ -1,0 +1,23 @@
+# demo_pipeline.txt - example operation script (CS3005 Project 1)
+# Run from the project root with:   imgproc --script scripts/demo_pipeline.txt
+# Reproduces the pipeline from the specification:
+#   load -> median 3x3 -> contrast stretching -> Sobel -> threshold -> save
+mkdir output
+load data/scene.pgm
+info
+saltpepper 0.05 7        # add 5% salt-and-pepper noise (seed 7)
+median 3                 # remove it with a 3x3 median filter
+contrast                 # min-max contrast stretch
+sobel                    # Sobel edge strength
+threshold 60             # binary edge map
+save output/demo_edges.pgm
+export_bmp output/demo_edges.bmp
+undo                     # undo the threshold ...
+canny 1.4 10 25          # ... and try Canny on the Sobel image instead
+reset                    # back to the original
+lbp ri                   # rotation-invariant LBP image
+save output/demo_lbp.pgm p5
+undo
+lbp_compare data/texture.pgm basic l1
+histogram output/demo_histogram.csv
+history output/demo_history.txt

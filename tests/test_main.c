@@ -1,0 +1,851 @@
+/*
+ * test_main.c - Automated correctness tests for imgproc.
+ *
+ * Run from the project root:   test_runner [--md docs/TEST_RESULTS.md]
+ * Each test records: ID, category, description, input, expected result,
+ * actual result and PASS/FAIL. The table is printed and (optionally)
+ * written as Markdown for the test document.
+ */
+#include "edge.h"
+#include "filter.h"
+#include "history.h"
+#include "image.h"
+#include "image_io.h"
+#include "intensity.h"
+#include "lbp.h"
+#include "metrics.h"
+#include "noise.h"
+#include "ops.h"
+#include "samples.h"
+#include "script.h"
+#include "session.h"
+#include "transform.h"
+#include "util.h"
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define DATA "tests/data/"
+#define OUT  "tests/out/"
+#define MAX_TESTS 128
+
+typedef struct {
+    char category[24];
+    char name[96];
+    char input[128];
+    char expected[160];
+    char actual[200];
+    int pass;
+} TestResult;
+
+static TestResult g_results[MAX_TESTS];
+static int g_count = 0;
+
+static void record(const char *category, const char *name, const char *input,
+                   const char *expected, int pass, const char *actual_fmt, ...)
+{
+    TestResult *r;
+    va_list ap;
+    if (g_count >= MAX_TESTS) {
+        return;
+    }
+    r = &g_results[g_count++];
+    snprintf(r->category, sizeof r->category, "%s", category);
+    snprintf(r->name, sizeof r->name, "%s", name);
+    snprintf(r->input, sizeof r->input, "%s", input);
+    snprintf(r->expected, sizeof r->expected, "%s", expected);
+    va_start(ap, actual_fmt);
+    vsnprintf(r->actual, sizeof r->actual, actual_fmt, ap);
+    va_end(ap);
+    r->pass = pass;
+    printf("[%s] T%02d %-58s %s\n", pass ? "PASS" : "FAIL", g_count, name, pass ? "" : r->actual);
+}
+
+/* Build an image from an array literal. */
+static Image *make_image(int w, int h, int maxval, const int *values)
+{
+    Image *img = image_create(w, h, maxval);
+    int i;
+    if (img != NULL && values != NULL) {
+        for (i = 0; i < w * h; i++) {
+            img->pixels[i] = (unsigned char)values[i];
+        }
+    }
+    return img;
+}
+
+static Image *make_constant(int w, int h, int value)
+{
+    Image *img = image_create(w, h, 255);
+    if (img != NULL) {
+        memset(img->pixels, value, image_pixel_count(img));
+    }
+    return img;
+}
+
+static int pixels_match(const Image *img, const int *expected, int n)
+{
+    int i;
+    if (img == NULL || (int)image_pixel_count(img) != n) {
+        return 0;
+    }
+    for (i = 0; i < n; i++) {
+        if (img->pixels[i] != expected[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void format_pixels(const Image *img, char *buf, size_t n)
+{
+    size_t i, count, used = 0;
+    buf[0] = '\0';
+    if (img == NULL) {
+        snprintf(buf, n, "(no image)");
+        return;
+    }
+    count = image_pixel_count(img);
+    for (i = 0; i < count && used + 6 < n; i++) {
+        used += (size_t)snprintf(buf + used, n - used, "%s%d", i ? "," : "", img->pixels[i]);
+    }
+}
+
+/* Expect pgm_load to fail and the message to contain `needle`. */
+static void expect_load_error(const char *name, const char *file, const char *needle)
+{
+    char err[ERR_LEN] = "";
+    char path[PATH_LEN];
+    Image *img;
+    snprintf(path, sizeof path, DATA "%s", file);
+    img = pgm_load(path, NULL, err, sizeof err);
+    record("file I/O", name, file, "load rejected with explanatory message",
+           img == NULL && strstr(err, needle) != NULL, "%s", img == NULL ? err : "image was accepted");
+    image_free(img);
+}
+
+/* ------------------------------------------------------------------ */
+/* File handling                                                       */
+/* ------------------------------------------------------------------ */
+
+static void test_file_io(void)
+{
+    char err[ERR_LEN] = "", buf[256];
+    Image *img, *back;
+    PgmFormat fmt;
+    int ok;
+
+    img = pgm_load(DATA "does_not_exist.pgm", NULL, err, sizeof err);
+    record("file I/O", "Missing file is reported", "does_not_exist.pgm",
+           "NULL + 'cannot open' message", img == NULL && strstr(err, "cannot open") != NULL, "%s", err);
+    image_free(img);
+
+    expect_load_error("Invalid identifier P3 (colour PPM) rejected", "bad_magic_p3.pgm", "unsupported format");
+    expect_load_error("Invalid identifier 'XY' rejected", "bad_magic_xy.pgm", "unsupported format");
+    expect_load_error("Empty file rejected", "empty.pgm", "empty");
+
+    {
+        static const int expect[6] = { 0, 128, 255, 10, 20, 30 };
+        img = pgm_load(DATA "valid_comments.pgm", &fmt, err, sizeof err);
+        format_pixels(img, buf, sizeof buf);
+        record("file I/O", "Comment lines and irregular whitespace accepted", "valid_comments.pgm",
+               "3x2, maxval 255, pixels 0,128,255,10,20,30",
+               img != NULL && img->width == 3 && img->height == 2 && img->maxval == 255 &&
+               pixels_match(img, expect, 6),
+               img ? "%dx%d max %d: %s" : "%s", img ? img->width : 0, img ? img->height : 0,
+               img ? img->maxval : 0, img ? buf : err);
+        image_free(img);
+    }
+
+    expect_load_error("Zero width rejected", "invalid_dims_zero.pgm", "positive");
+    expect_load_error("Negative width rejected", "invalid_dims_negative.pgm", "positive");
+    expect_load_error("Non-numeric width rejected", "invalid_dims_text.pgm", "not a valid number");
+    expect_load_error("Oversized dimensions rejected (no overflow)", "invalid_dims_overflow.pgm", "exceeds");
+    expect_load_error("Pixel above maxval rejected", "out_of_range_pixel.pgm", "outside 0..100");
+    expect_load_error("Negative pixel rejected", "negative_pixel.pgm", "malformed");
+    expect_load_error("Missing pixel data detected", "missing_data.pgm", "found only 5");
+    expect_load_error("Malformed pixel token detected", "malformed_pixel.pgm", "malformed pixel");
+    expect_load_error("maxval 0 rejected", "maxval_zero.pgm", "1..255");
+    expect_load_error("16-bit maxval reported as unsupported", "maxval_16bit.pgm", "16-bit");
+    expect_load_error("Incomplete header detected", "header_incomplete.pgm", "maxval is missing");
+
+    /* save and reload, P2 and P5 */
+    img = sample_scene(64, 48);
+    ok = img != NULL && pgm_save(img, OUT "roundtrip_p2.pgm", PGM_FORMAT_P2, err, sizeof err);
+    back = ok ? pgm_load(OUT "roundtrip_p2.pgm", NULL, err, sizeof err) : NULL;
+    record("file I/O", "Save P2 and reload: pixels unchanged", "64x48 scene",
+           "identical size, maxval, pixels", image_equal(img, back), back ? "identical=%d" : "%s",
+           back ? image_equal(img, back) : 0, err);
+    image_free(back);
+    ok = img != NULL && pgm_save(img, OUT "roundtrip_p5.pgm", PGM_FORMAT_P5, err, sizeof err);
+    back = ok ? pgm_load(OUT "roundtrip_p5.pgm", &fmt, err, sizeof err) : NULL;
+    record("file I/O", "Save P5 (binary, ext.) and reload: pixels unchanged", "64x48 scene",
+           "identical, format P5", image_equal(img, back) && fmt == PGM_FORMAT_P5,
+           back ? "identical=%d" : "%s", back ? image_equal(img, back) : 0, err);
+    image_free(back);
+    image_free(img);
+
+    {
+        static const int v[4] = { 0, 5, 10, 15 };
+        img = make_image(2, 2, 15, v);
+        ok = pgm_save(img, OUT "maxval15.pgm", PGM_FORMAT_P2, err, sizeof err);
+        back = ok ? pgm_load(OUT "maxval15.pgm", NULL, err, sizeof err) : NULL;
+        record("file I/O", "maxval 15 preserved through save/reload", "2x2, maxval 15",
+               "maxval 15, pixels 0,5,10,15", image_equal(img, back), "maxval=%d",
+               back ? back->maxval : -1);
+        image_free(img);
+        image_free(back);
+    }
+
+    /* truncated P5 */
+    {
+        FILE *f = fopen(OUT "truncated_p5.pgm", "wb");
+        if (f != NULL) {
+            fputs("P5\n4 4\n255\n", f);
+            fputs("abcdef", f);
+            fclose(f);
+        }
+        img = pgm_load(OUT "truncated_p5.pgm", NULL, err, sizeof err);
+        record("file I/O", "Truncated binary P5 data detected", "P5 4x4 with 6 bytes",
+               "load rejected: missing pixel data", img == NULL && strstr(err, "missing") != NULL, "%s", err);
+        image_free(img);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Geometry                                                            */
+/* ------------------------------------------------------------------ */
+
+static void test_geometry(void)
+{
+    char err[ERR_LEN] = "", buf[256];
+    Image *src = sample_edges(37, 23), *a, *b, *c, *d;
+
+    a = transform_rotate(src, 90, err, sizeof err);
+    b = transform_rotate(a, 90, err, sizeof err);
+    c = transform_rotate(b, 90, err, sizeof err);
+    d = transform_rotate(c, 90, err, sizeof err);
+    record("geometry", "Four 90-degree rotations restore the original", "37x23 image",
+           "identical to original; intermediate size 23x37",
+           image_equal(src, d) && a->width == 23 && a->height == 37, "equal=%d, after one: %dx%d",
+           image_equal(src, d), a->width, a->height);
+    {
+        Image *r270 = transform_rotate(src, 270, err, sizeof err);
+        record("geometry", "rotate 270 equals three rotations of 90", "37x23 image", "identical",
+               image_equal(r270, c), "equal=%d", image_equal(r270, c));
+        image_free(r270);
+    }
+    image_free(a); image_free(b); image_free(c); image_free(d);
+
+    {
+        static const int v[6] = { 1, 2, 3, 4, 5, 6 };           /* 3x2 */
+        static const int cw[6] = { 4, 1, 5, 2, 6, 3 };          /* 2x3 */
+        Image *m = make_image(3, 2, 255, v);
+        a = transform_rotate(m, 90, err, sizeof err);
+        format_pixels(a, buf, sizeof buf);
+        record("geometry", "rotate 90 clockwise hand example", "[1 2 3; 4 5 6]",
+               "2x3: [4 1; 5 2; 6 3]", a && a->width == 2 && a->height == 3 && pixels_match(a, cw, 6),
+               "%s", buf);
+        image_free(a);
+        a = transform_flip(m, 1, err, sizeof err);
+        b = transform_flip(a, 1, err, sizeof err);
+        c = transform_flip(m, 0, err, sizeof err);
+        {
+            static const int fh[6] = { 3, 2, 1, 6, 5, 4 };
+            static const int fv[6] = { 4, 5, 6, 1, 2, 3 };
+            record("geometry", "Horizontal/vertical flip; flip twice = identity", "[1 2 3; 4 5 6]",
+                   "h: [3 2 1; 6 5 4], v: [4 5 6; 1 2 3], hh = original",
+                   pixels_match(a, fh, 6) && pixels_match(c, fv, 6) && image_equal(b, m),
+                   "h ok=%d v ok=%d hh ok=%d", pixels_match(a, fh, 6), pixels_match(c, fv, 6),
+                   image_equal(b, m));
+        }
+        image_free(a); image_free(b); image_free(c);
+        a = transform_enlarge(m, 3, err, sizeof err);
+        record("geometry", "Enlarge x3 (nearest neighbour)", "3x2 image", "9x6, block copies",
+               a && a->width == 9 && a->height == 6 && IMG_AT(a, 8, 5) == 6 && IMG_AT(a, 3, 0) == 2 &&
+               IMG_AT(a, 2, 2) == 1, "%dx%d", a ? a->width : 0, a ? a->height : 0);
+        image_free(a);
+        a = transform_enlarge(m, 0, err, sizeof err);
+        record("geometry", "Invalid enlargement factor 0 rejected", "factor 0", "error",
+               a == NULL, "%s", err);
+        image_free(a);
+        image_free(m);
+    }
+    {
+        int v[16], i;
+        static const int expect[4] = { 3, 5, 11, 13 };
+        Image *m;
+        for (i = 0; i < 16; i++) v[i] = i;
+        m = make_image(4, 4, 255, v);
+        a = transform_reduce(m, 2, err, sizeof err);
+        format_pixels(a, buf, sizeof buf);
+        /* (0+1+4+5)/4 = 2.5 -> 3, (2+3+6+7)/4 = 4.5 -> 5, ... (round half up) */
+        record("geometry", "Reduce /2 by block averaging (hand computed)", "4x4 values 0..15",
+               "2x2: 3,5,11,13", pixels_match(a, expect, 4), "%s", buf);
+        image_free(a);
+        image_free(m);
+        m = sample_smooth(5, 3);
+        a = transform_reduce(m, 2, err, sizeof err);
+        b = transform_reduce(m, 4, err, sizeof err);
+        record("geometry", "Reduce non-divisible size discards edge blocks; too-large divisor rejected",
+               "5x3 by 2, then by 4", "2x1; divisor 4 > height 3 -> error",
+               a && a->width == 2 && a->height == 1 && b == NULL, "%dx%d, d=4: %s",
+               a ? a->width : 0, a ? a->height : 0, b == NULL ? err : "accepted");
+        image_free(a); image_free(b); image_free(m);
+    }
+    {
+        Image *m = sample_texture(20, 10);
+        Image *r1 = transform_crop(m, -1, 0, 5, 5, err, sizeof err);
+        char e1[ERR_LEN];
+        Image *r2, *r3, *ok;
+        snprintf(e1, sizeof e1, "%s", err);
+        r2 = transform_crop(m, 18, 0, 5, 5, err, sizeof err);
+        r3 = transform_crop(m, 0, 0, 0, 5, err, sizeof err);
+        ok = transform_crop(m, 2, 3, 4, 5, err, sizeof err);
+        record("geometry", "Invalid crop coordinates rejected", "x=-1; x=18,w=5 on width 20; w=0",
+               "all three rejected", r1 == NULL && r2 == NULL && r3 == NULL, "%s", e1);
+        record("geometry", "Valid crop extracts the right pixels", "x=2 y=3 w=4 h=5", "4x5, pixel(0,0)=src(2,3)",
+               ok && ok->width == 4 && ok->height == 5 && IMG_AT(ok, 0, 0) == IMG_AT(m, 2, 3) &&
+               IMG_AT(ok, 3, 4) == IMG_AT(m, 5, 7), "%dx%d", ok ? ok->width : 0, ok ? ok->height : 0);
+        image_free(r1); image_free(r2); image_free(r3); image_free(ok); image_free(m);
+    }
+    {
+        Image *m = sample_scene(40, 30);
+        a = transform_resize_bilinear(m, 40, 30, err, sizeof err);
+        b = transform_rotate_any(m, 90.0, 1, 0, err, sizeof err);
+        c = transform_rotate(m, 90, err, sizeof err);
+        record("geometry", "[ext] Bilinear resize to same size and rotate_any(90) are exact",
+               "40x30 scene", "identical images", image_equal(a, m) && image_equal(b, c),
+               "resize=%d rotate=%d", image_equal(a, m), image_equal(b, c));
+        image_free(a); image_free(b); image_free(c); image_free(m);
+    }
+    image_free(src);
+}
+
+/* ------------------------------------------------------------------ */
+/* Intensity                                                           */
+/* ------------------------------------------------------------------ */
+
+static void test_intensity(void)
+{
+    char err[ERR_LEN] = "", buf[256];
+    Image *src = sample_scene(50, 40), *a, *b;
+    ImageStats st;
+    Histogram h;
+
+    a = intensity_negative(src, err, sizeof err);
+    b = intensity_negative(a, err, sizeof err);
+    record("intensity", "Negative applied twice restores the original", "50x40 scene", "identical",
+           image_equal(src, b) && IMG_AT(a, 0, 0) == 255 - IMG_AT(src, 0, 0), "equal=%d", image_equal(src, b));
+    image_free(a); image_free(b);
+
+    {
+        static const int v[4] = { 250, 5, 100, 0 };
+        static const int up[4] = { 255, 15, 110, 10 };
+        static const int down[4] = { 240, 0, 90, 0 };
+        Image *m = make_image(2, 2, 255, v);
+        a = intensity_brightness(m, 10, err, sizeof err);
+        b = intensity_brightness(m, -10, err, sizeof err);
+        record("intensity", "Brightness offset clamps to 0..maxval", "[250 5 100 0] +10 / -10",
+               "+10: 255,15,110,10  -10: 240,0,90,0", pixels_match(a, up, 4) && pixels_match(b, down, 4),
+               "ok+=%d ok-=%d", pixels_match(a, up, 4), pixels_match(b, down, 4));
+        image_free(a); image_free(b); image_free(m);
+    }
+    {
+        static const int v[4] = { 50, 75, 100, 60 };
+        static const int ex[4] = { 0, 128, 255, 51 };
+        Image *m = make_image(2, 2, 255, v);
+        a = intensity_contrast_stretch(m, 0.0, 100.0, err, sizeof err);
+        format_pixels(a, buf, sizeof buf);
+        record("intensity", "Contrast stretch maps [min,max] to [0,maxval]", "[50 75 100 60]",
+               "0,128,255,51  ((v-50)*255/50)", pixels_match(a, ex, 4), "%s", buf);
+        image_free(a); image_free(m);
+    }
+    {
+        Image *k = make_constant(8, 8, 77);
+        Image *c1 = intensity_contrast_stretch(k, 0, 100, err, sizeof err);
+        Image *c2 = intensity_equalize(k, err, sizeof err);
+        image_stats(k, &st);
+        record("intensity", "Constant image: stretch/equalize unchanged, std 0, no division by zero",
+               "8x8 all 77", "unchanged images, min=max=77, std=0",
+               image_equal(c1, k) && image_equal(c2, k) && st.min == 77 && st.max == 77 && st.stddev == 0.0,
+               "stretch=%d equalize=%d std=%g", image_equal(c1, k), image_equal(c2, k), st.stddev);
+        image_free(c1); image_free(c2); image_free(k);
+    }
+    {
+        static const int v[4] = { 10, 127, 128, 200 };
+        static const int ex[4] = { 0, 0, 255, 255 };
+        Image *m = make_image(2, 2, 255, v);
+        a = intensity_threshold(m, 128, err, sizeof err);
+        b = intensity_threshold(m, 300, err, sizeof err);
+        record("intensity", "Binary threshold v >= T; out-of-range T rejected", "[10 127 128 200], T=128; T=300",
+               "0,0,255,255; T=300 error", pixels_match(a, ex, 4) && b == NULL, "ok=%d, T=300: %s",
+               pixels_match(a, ex, 4), b == NULL ? err : "accepted");
+        image_free(a); image_free(b); image_free(m);
+    }
+    {
+        static const int v[4] = { 0, 255, 255, 255 };
+        Image *m = make_image(1, 4, 255, v);
+        Image *lo;
+        static const int lv[4] = { 0, 5, 10, 15 };
+        image_stats(m, &st);
+        histogram_compute(m, &h);
+        lo = make_image(4, 1, 15, lv);
+        {
+            Histogram h2;
+            histogram_compute(lo, &h2);
+            record("intensity", "Statistics and 256-bin histogram (incl. maxval-15 normalisation)",
+                   "[0 255 255 255]; maxval-15 image [0 5 10 15]",
+                   "mean 191.25, std 255*sqrt(3)/4 = 110.418, bins 0/255; v=15 -> bin 255, v=5 -> bin 85",
+                   fabs(st.mean - 191.25) < 1e-9 && fabs(st.stddev - 255.0 * sqrt(3.0) / 4.0) < 1e-9 &&
+                   h.counts[0] == 1 && h.counts[255] == 3 && h.total == 4 &&
+                   h2.counts[255] == 1 && h2.counts[85] == 1 && h2.counts[170] == 1,
+                   "mean %.4f std %.4f bins0=%lu bin255=%lu", st.mean, st.stddev, h.counts[0], h.counts[255]);
+        }
+        image_free(m);
+        image_free(lo);
+    }
+    {
+        Image *eq = intensity_equalize(src, err, sizeof err);
+        ImageStats se;
+        image_stats(eq, &se);
+        record("intensity", "Histogram equalization spreads values over the full range", "50x40 scene",
+               "min 0, max 255", se.min == 0 && se.max == 255, "min %d max %d", se.min, se.max);
+        image_free(eq);
+    }
+    {
+        static const int v[6] = { 20, 22, 25, 200, 210, 220 };
+        Image *m = make_image(3, 2, 255, v);
+        int t = intensity_otsu_value(m);
+        record("intensity", "[ext] Otsu threshold separates two clusters", "[20 22 25 200 210 220]",
+               "26 <= T <= 200", t >= 26 && t <= 200, "T = %d", t);
+        image_free(m);
+    }
+    image_free(src);
+}
+
+/* ------------------------------------------------------------------ */
+/* Filters                                                             */
+/* ------------------------------------------------------------------ */
+
+static void test_filters(void)
+{
+    char err[ERR_LEN] = "", buf[256];
+    Image *m = pgm_load(DATA "hand_filter_3x3.pgm", NULL, err, sizeof err), *a;
+    static const int mean_expect[9] = { 23, 30, 37, 43, 50, 57, 63, 70, 77 };
+    static const int median_expect[9] = { 20, 30, 30, 40, 50, 60, 70, 70, 80 };
+
+    a = m ? filter_mean(m, 3, err, sizeof err) : NULL;
+    format_pixels(a, buf, sizeof buf);
+    record("filter", "Hand-calculated 3x3 mean filter (replicate border)", "[10 20 30;40 50 60;70 80 90]",
+           "23,30,37,43,50,57,63,70,77", pixels_match(a, mean_expect, 9), "%s", buf);
+    image_free(a);
+    a = m ? filter_median(m, 3, err, sizeof err) : NULL;
+    format_pixels(a, buf, sizeof buf);
+    record("filter", "Hand-calculated 3x3 median filter (replicate border)", "[10 20 30;40 50 60;70 80 90]",
+           "20,30,30,40,50,60,70,70,80", pixels_match(a, median_expect, 9), "%s", buf);
+    image_free(a);
+    image_free(m);
+
+    {
+        /* impulse: a correct (non in-place) filter gives a symmetric 3x3 block of 10 */
+        Image *imp = make_constant(5, 5, 0);
+        int x, y, ok = 1;
+        IMG_AT(imp, 2, 2) = 90;
+        a = filter_mean(imp, 3, err, sizeof err);
+        for (y = 0; y < 5; y++) {
+            for (x = 0; x < 5; x++) {
+                int inside = x >= 1 && x <= 3 && y >= 1 && y <= 3;
+                if (IMG_AT(a, x, y) != (inside ? 10 : 0)) ok = 0;
+            }
+        }
+        record("filter", "Filter reads unchanged source (impulse response symmetric)", "5x5 zeros, centre 90",
+               "3x3 block of 10, zeros elsewhere", ok, "block ok=%d", ok);
+        image_free(a);
+        a = filter_median(imp, 3, err, sizeof err);
+        record("filter", "Median removes an isolated impulse", "5x5 zeros, centre 90", "all zero",
+               IMG_AT(a, 2, 2) == 0, "centre=%d", IMG_AT(a, 2, 2));
+        image_free(a);
+        image_free(imp);
+    }
+    {
+        double kernel[25], sum = 0.0;
+        int i, ok = filter_gaussian_kernel(5, 1.0, kernel);
+        for (i = 0; i < 25; i++) sum += kernel[i];
+        record("filter", "Gaussian kernel normalised and symmetric", "5x5, sigma 1.0",
+               "sum = 1, k(0,0)=k(4,4), centre largest",
+               ok && fabs(sum - 1.0) < 1e-12 && fabs(kernel[0] - kernel[24]) < 1e-15 && kernel[12] > kernel[11],
+               "sum=%.15f centre=%.5f", sum, kernel[12]);
+    }
+    {
+        Image *k = make_constant(9, 7, 123);
+        Image *g = filter_gaussian(k, 5, 2.0, err, sizeof err);
+        record("filter", "Gaussian of a constant image is unchanged", "9x7 all 123, 5x5 sigma 2",
+               "identical", image_equal(g, k), "equal=%d", image_equal(g, k));
+        image_free(g); image_free(k);
+    }
+    {
+        Image *s = pgm_load(DATA "small_2x2.pgm", NULL, err, sizeof err);
+        Image *f1 = s ? filter_mean(s, 5, err, sizeof err) : NULL;
+        Image *f2 = s ? filter_median(s, 5, err, sizeof err) : NULL;
+        Image *f3 = s ? filter_gaussian(s, 5, 1.0, err, sizeof err) : NULL;
+        /* replicate border on a 2x2 image: 5x5 window of the top-left pixel
+           contains 9x10 + 6x200 + 6x60 + 4x120 = 2130 -> /25 = 85.2 */
+        record("filter", "Image smaller than the 5x5 neighbourhood", "2x2 [10 200; 60 120]",
+               "2x2 outputs, mean(0,0) = 85", f1 && f2 && f3 && f1->width == 2 && f1->height == 2 &&
+               IMG_AT(f1, 0, 0) == 85, "mean(0,0)=%d median(0,0)=%d", f1 ? IMG_AT(f1, 0, 0) : -1,
+               f2 ? IMG_AT(f2, 0, 0) : -1);
+        image_free(f1); image_free(f2); image_free(f3); image_free(s);
+    }
+    {
+        Image *k = make_constant(5, 5, 10);
+        Image *bad1 = filter_mean(k, 4, err, sizeof err);
+        Image *bad2 = filter_gaussian(k, 3, 0.0, err, sizeof err);
+        record("filter", "Even size and sigma = 0 rejected", "K=4; sigma=0", "both rejected",
+               bad1 == NULL && bad2 == NULL, "%s", err);
+        image_free(bad1); image_free(bad2); image_free(k);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Edges                                                               */
+/* ------------------------------------------------------------------ */
+
+static void test_edges(void)
+{
+    char err[ERR_LEN] = "";
+    Image *step = image_create(8, 6, 255), *a;
+    int x, y, ok;
+    for (y = 0; y < 6; y++) for (x = 4; x < 8; x++) IMG_AT(step, x, y) = 255;
+
+    a = edge_detect(step, EDGE_SOBEL, -1.0, err, sizeof err);
+    record("edge", "Sobel on a vertical step: strength 255 at the boundary, 0 elsewhere",
+           "8x6, columns 0-3 = 0, 4-7 = 255", "x=3,4 -> 255; x=0,7 -> 0",
+           IMG_AT(a, 3, 2) == 255 && IMG_AT(a, 4, 2) == 255 && IMG_AT(a, 0, 2) == 0 && IMG_AT(a, 7, 2) == 0,
+           "x3=%d x4=%d x0=%d", IMG_AT(a, 3, 2), IMG_AT(a, 4, 2), IMG_AT(a, 0, 2));
+    image_free(a);
+    {
+        Image *k = make_constant(6, 6, 90);
+        Image *s1 = edge_detect(k, EDGE_SOBEL, -1, err, sizeof err);
+        Image *s2 = edge_detect(k, EDGE_PREWITT, 10, err, sizeof err);
+        Image *c = edge_canny(k, 1.0, 10, 30, NULL, err, sizeof err);
+        ImageStats a1, a2, a3;
+        image_stats(s1, &a1); image_stats(s2, &a2); image_stats(c, &a3);
+        record("edge", "Constant image has no edges (Sobel, Prewitt, Canny)", "6x6 all 90", "all outputs 0",
+               a1.max == 0 && a2.max == 0 && a3.max == 0, "max %d %d %d", a1.max, a2.max, a3.max);
+        image_free(s1); image_free(s2); image_free(c); image_free(k);
+    }
+    a = edge_detect(step, EDGE_PREWITT, 100.0, err, sizeof err);
+    record("edge", "Prewitt with threshold gives a binary edge map", "step, T=100", "only 0/255; x=3,4 edges",
+           IMG_AT(a, 3, 1) == 255 && IMG_AT(a, 4, 1) == 255 && IMG_AT(a, 1, 1) == 0, "x3=%d x1=%d",
+           IMG_AT(a, 3, 1), IMG_AT(a, 1, 1));
+    image_free(a);
+
+    a = edge_canny(step, 1.0, 40.0, 20.0, NULL, err, sizeof err);
+    record("edge", "Canny rejects low >= high threshold", "low 40, high 20", "error", a == NULL, "%s", err);
+    image_free(a);
+
+    {
+        Image *big = image_create(32, 16, 255);
+        int thin = 1;
+        for (y = 0; y < 16; y++) for (x = 16; x < 32; x++) IMG_AT(big, x, y) = 200;
+        a = edge_canny(big, 1.0, 10.0, 30.0, NULL, err, sizeof err);
+        for (y = 2; y < 14 && a; y++) {
+            int cnt = 0;
+            for (x = 0; x < 32; x++) cnt += IMG_AT(a, x, y) != 0;
+            if (cnt != 1) thin = 0;
+        }
+        record("edge", "Canny on a step: one-pixel-thin vertical edge", "32x16 step 0|200",
+               "exactly one edge pixel per row", a != NULL && thin, "thin=%d", thin);
+        image_free(a);
+        image_free(big);
+    }
+
+    /* hysteresis: weak chain connected to a strong pixel through other weak pixels */
+    {
+        int w = 10, h = 5;
+        double nms[50];
+        unsigned char edges[50];
+        const int chain[6][2] = { {2, 2}, {3, 2}, {4, 3}, {5, 3}, {6, 2}, {7, 2} };
+        int i, chain_ok = 1, total = 0;
+        memset(nms, 0, sizeof nms);
+        nms[2 * w + 1] = 60.0;                       /* strong (>= 50) */
+        for (i = 0; i < 6; i++) nms[chain[i][1] * w + chain[i][0]] = 30.0;  /* weak (>= 20) */
+        nms[4 * w + 9] = 30.0;                       /* isolated weak pair */
+        nms[4 * w + 8] = 30.0;
+        nms[2 * w + 8] = 10.0;                       /* below low */
+        ok = canny_hysteresis(nms, w, h, 20.0, 50.0, edges, NULL);
+        for (i = 0; i < 6; i++) if (!edges[chain[i][1] * w + chain[i][0]]) chain_ok = 0;
+        for (i = 0; i < 50; i++) total += edges[i];
+        record("edge", "Canny hysteresis keeps a weak chain linked to a strong edge",
+               "strong (1,2) + 6 weak pixels in a chain, isolated weak pair",
+               "7 edge pixels incl. far end (7,2); isolated pair dropped",
+               ok && chain_ok && total == 7 && edges[2 * w + 7] && !edges[4 * w + 9],
+               "chain kept=%d total=%d far-end=%d isolated=%d", chain_ok, total, edges[2 * w + 7],
+               edges[4 * w + 9]);
+    }
+    image_free(step);
+}
+
+/* ------------------------------------------------------------------ */
+/* LBP                                                                 */
+/* ------------------------------------------------------------------ */
+
+static void test_lbp(void)
+{
+    char err[ERR_LEN] = "";
+    Image *m = pgm_load(DATA "hand_lbp_3x3.pgm", NULL, err, sizeof err);
+    double h1[256], h2[256];
+    unsigned char code = m ? lbp_code_at(m, 1, 1) : 0;
+    Image *li = m ? lbp_image(m, LBP_BASIC, err, sizeof err) : NULL;
+    size_t used = m ? lbp_histogram(m, LBP_BASIC, h1, err, sizeof err) : 0;
+
+    record("LBP", "Hand-calculated LBP code", "[90 20 60; 10 50 80; 30 70 40]",
+           "bits 1,0,1,1,0,1,0,0 (TL..L) = 180", code == 180, "code = %d", code);
+    record("LBP", "LBP image border = 0, histogram excludes border", "same 3x3",
+           "centre 180, borders 0, 1 pixel counted, hist[180]=1",
+           li && IMG_AT(li, 1, 1) == 180 && IMG_AT(li, 0, 0) == 0 && used == 1 && h1[180] == 1.0,
+           "centre=%d used=%lu", li ? IMG_AT(li, 1, 1) : -1, (unsigned long)used);
+    record("LBP", "[ext] Rotation-invariant and uniform mapping", "code 180 = 10110100",
+           "ri = 45 (00101101), 6 transitions -> uniform code 9",
+           lbp_rotation_min(180) == 45 && lbp_transitions(180) == 6 && lbp_map_code(180, LBP_UNIFORM) == 9,
+           "ri=%d transitions=%d uniform=%d", lbp_rotation_min(180), lbp_transitions(180),
+           lbp_map_code(180, LBP_UNIFORM));
+    image_free(li);
+    image_free(m);
+
+    {
+        Image *t = sample_texture(64, 64), *s = sample_smooth(64, 64), *r;
+        double sum = 0.0, d_same, d_diff;
+        int i;
+        lbp_histogram(t, LBP_BASIC, h1, err, sizeof err);
+        for (i = 0; i < 256; i++) sum += h1[i];
+        lbp_histogram(s, LBP_BASIC, h2, err, sizeof err);
+        d_same = lbp_distance(h1, h1, LBP_DIST_L1);
+        d_diff = lbp_distance(h1, h2, LBP_DIST_L1);
+        record("LBP", "Normalised histogram sums to 1; L1 distance 0 for itself, > 0 otherwise",
+               "texture vs smooth (64x64)", "sum 1, d(self)=0, d(other)>0, d<=2",
+               fabs(sum - 1.0) < 1e-9 && d_same == 0.0 && d_diff > 0.0 && d_diff <= 2.0,
+               "sum=%.9f d(self)=%g d(other)=%.4f", sum, d_same, d_diff);
+        r = transform_rotate(t, 90, err, sizeof err);
+        lbp_histogram(t, LBP_RI, h1, err, sizeof err);
+        lbp_histogram(r, LBP_RI, h2, err, sizeof err);
+        record("LBP", "[ext] Rotation-invariant LBP histogram unchanged by a 90-degree rotation",
+               "texture 64x64 and its rotation", "distance 0", lbp_distance(h1, h2, LBP_DIST_L1) < 1e-12,
+               "d=%g", lbp_distance(h1, h2, LBP_DIST_L1));
+        image_free(r); image_free(t); image_free(s);
+    }
+    {
+        Image *s = pgm_load(DATA "small_2x2.pgm", NULL, err, sizeof err);
+        Image *li2 = s ? lbp_image(s, LBP_BASIC, err, sizeof err) : NULL;
+        record("LBP", "LBP rejects images smaller than 3x3", "2x2 image", "error", s && li2 == NULL, "%s", err);
+        image_free(li2); image_free(s);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Noise and metrics                                                   */
+/* ------------------------------------------------------------------ */
+
+static void test_noise_metrics(void)
+{
+    char err[ERR_LEN] = "", ptxt[64];
+    Image *clean = make_constant(256, 256, 100), *copy = image_clone(clean), *n1, *n2, *n3;
+    size_t i, changed = 0, salt = 0;
+    QualityMetrics qm;
+
+    n1 = noise_salt_pepper(clean, 0.05, 42, err, sizeof err);
+    n2 = noise_salt_pepper(clean, 0.05, 42, err, sizeof err);
+    n3 = noise_salt_pepper(clean, 0.05, 43, err, sizeof err);
+    for (i = 0; i < image_pixel_count(clean); i++) {
+        if (n1->pixels[i] != 100) changed++;
+        if (n1->pixels[i] == 255) salt++;
+    }
+    record("noise", "Salt-and-pepper density is exact", "256x256 constant, density 0.05",
+           "round(0.05*65536) = 3277 pixels changed, ~half salt", changed == 3277 && salt == 3277 - 3277 / 2,
+           "changed=%lu salt=%lu", (unsigned long)changed, (unsigned long)salt);
+    record("noise", "Same seed reproduces the noise; other seed differs; clean image untouched",
+           "seed 42 twice, seed 43", "n(42)==n(42), n(42)!=n(43), clean unchanged",
+           image_equal(n1, n2) && !image_equal(n1, n3) && image_equal(clean, copy),
+           "same=%d different=%d clean-intact=%d", image_equal(n1, n2), !image_equal(n1, n3),
+           image_equal(clean, copy));
+    image_free(n2); image_free(n3);
+    n2 = noise_salt_pepper(clean, 1.5, 1, err, sizeof err);
+    record("noise", "Invalid density rejected", "density 1.5", "error", n2 == NULL, "%s", err);
+
+    metrics_compare(clean, copy, &qm, err, sizeof err);
+    metrics_format_psnr(qm.psnr, ptxt, sizeof ptxt);
+    record("metrics", "Identical images: MSE 0, PSNR infinite (no division by zero)", "image vs copy",
+           "MSE 0, PSNR 'inf (perfect reconstruction)', SSIM 1",
+           qm.mse == 0.0 && qm.perfect && strstr(ptxt, "inf") != NULL && fabs(qm.ssim - 1.0) < 1e-12,
+           "MSE %g, PSNR %s, SSIM %.4f", qm.mse, ptxt, qm.ssim);
+    {
+        Image *shift = make_constant(256, 256, 110);
+        metrics_compare(clean, shift, &qm, err, sizeof err);
+        record("metrics", "Known MSE/PSNR", "constant 100 vs constant 110",
+               "MSE 100, PSNR 10*log10(255^2/100) = 28.1308 dB",
+               fabs(qm.mse - 100.0) < 1e-9 && fabs(qm.psnr - 28.1308) < 1e-3, "MSE %.4f PSNR %.4f",
+               qm.mse, qm.psnr);
+        image_free(shift);
+    }
+    image_free(n1); image_free(clean); image_free(copy);
+}
+
+/* ------------------------------------------------------------------ */
+/* Session, history, scripts                                           */
+/* ------------------------------------------------------------------ */
+
+static int apply_text(Session *s, const char *text)
+{
+    Op op;
+    char err[ERR_LEN];
+    return op_parse_line(text, &op, err, sizeof err) && session_apply(s, &op, err, sizeof err);
+}
+
+static void test_session(void)
+{
+    char err[ERR_LEN] = "", label[128];
+    Session s;
+    Image *after2 = NULL, *before;
+    int ok;
+    Op op;
+
+    session_init(&s);
+    ok = session_load(&s, DATA "does_not_exist.pgm", err, sizeof err);
+    record("session", "Failed load keeps the session empty", "missing file", "load fails, no image",
+           !ok && !session_has_image(&s), "%s", err);
+
+    {
+        Image *scene = sample_scene(60, 40);
+        pgm_save(scene, OUT "session_input.pgm", PGM_FORMAT_P2, err, sizeof err);
+        image_free(scene);
+    }
+    session_load(&s, OUT "session_input.pgm", err, sizeof err);
+    apply_text(&s, "median 3");
+    apply_text(&s, "contrast");
+    after2 = image_clone(s.current);
+    apply_text(&s, "sobel");
+    session_undo(&s, label, sizeof label, err, sizeof err);
+    record("session", "Undo restores the previous image and history", "median 3, contrast, sobel, undo",
+           "image = after 2 ops, pipeline 'median 3, contrast', log records undo",
+           image_equal(s.current, after2) && s.history.pipeline.count == 2 &&
+           strcmp(sl_last(&s.history.pipeline), "contrast") == 0 && strstr(sl_last(&s.history.log), "undo") != NULL,
+           "pipeline=%lu last=%s", (unsigned long)s.history.pipeline.count, sl_last(&s.history.pipeline));
+    session_redo(&s, label, sizeof label, err, sizeof err);
+    record("session", "[ext] Redo re-applies the undone operation", "redo", "pipeline 3, last 'sobel'",
+           s.history.pipeline.count == 3 && strcmp(sl_last(&s.history.pipeline), "sobel") == 0,
+           "pipeline=%lu", (unsigned long)s.history.pipeline.count);
+
+    before = image_clone(s.current);
+    op_parse_line("crop 50 30 20 20", &op, err, sizeof err);
+    ok = session_apply(&s, &op, err, sizeof err);
+    record("session", "Failed operation leaves image and history unchanged", "crop 50 30 20 20 on 60x40",
+           "error; image and pipeline unchanged",
+           !ok && image_equal(before, s.current) && s.history.pipeline.count == 3, "%s", err);
+    image_free(before);
+
+    session_reset(&s, err, sizeof err);
+    ok = image_equal(s.current, s.original) && s.history.pipeline.count == 0;
+    session_undo(&s, label, sizeof label, err, sizeof err);
+    record("session", "Reset restores the original; reset itself can be undone", "reset, undo",
+           "after reset: original, empty pipeline; after undo: 3 ops again",
+           ok && s.history.pipeline.count == 3, "reset ok=%d pipeline after undo=%lu", ok,
+           (unsigned long)s.history.pipeline.count);
+
+    /* export history and replay it as a script: identical result */
+    {
+        Session r;
+        ScriptContext ctx;
+        Image *expected = image_clone(s.current);
+        int replay_ok;
+        history_export(&s.history, OUT "history.txt", NULL, err, sizeof err);
+        session_init(&r);
+        script_context_init(&ctx);
+        ctx.verbose = 0;
+        replay_ok = script_run_file(&r, OUT "history.txt", &ctx, err, sizeof err);
+        record("session", "Exported history replays to the identical image", "history.txt via script",
+               "replay succeeds, image identical", replay_ok && image_equal(r.current, expected),
+               replay_ok ? "identical=%d" : "%s", replay_ok ? image_equal(r.current, expected) : 0, err);
+        session_free(&r);
+        image_free(expected);
+    }
+    image_free(after2);
+    session_free(&s);
+
+    {
+        Op o;
+        char e1[ERR_LEN], e2[ERR_LEN], e3[ERR_LEN];
+        int a = op_parse_line("blur 3", &o, e1, sizeof e1);
+        int b = op_parse_line("gaussian 5", &o, e2, sizeof e2);
+        int c = op_parse_line("median three", &o, e3, sizeof e3);
+        record("session", "Invalid commands rejected by the parser", "'blur 3', 'gaussian 5', 'median three'",
+               "unknown op; wrong parameter count; not an integer", !a && !b && !c, "%s | %s", e1, e2);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+
+static void write_markdown(const char *path, int passed)
+{
+    FILE *f = fopen(path, "w");
+    int i;
+    if (f == NULL) {
+        fprintf(stderr, "cannot write %s\n", path);
+        return;
+    }
+    fprintf(f, "# Test results\n\n");
+    fprintf(f, "Generated automatically by `test_runner --md %s`. ", path);
+    fprintf(f, "Every row is an actual result produced by running the implementation.\n\n");
+    fprintf(f, "**%d of %d tests passed.**\n\n", passed, g_count);
+    fprintf(f, "| ID | Category | Test | Input | Expected | Actual | Result |\n");
+    fprintf(f, "|---|---|---|---|---|---|---|\n");
+    for (i = 0; i < g_count; i++) {
+        TestResult *r = &g_results[i];
+        char actual[220];
+        size_t j;
+        snprintf(actual, sizeof actual, "%s", r->actual);
+        for (j = 0; actual[j]; j++) {
+            if (actual[j] == '|') actual[j] = '/';
+        }
+        fprintf(f, "| T%02d | %s | %s | %s | %s | %s | %s |\n", i + 1, r->category, r->name, r->input,
+                r->expected, actual, r->pass ? "PASS" : "**FAIL**");
+    }
+    fclose(f);
+    printf("Markdown report written to %s\n", path);
+}
+
+int main(int argc, char **argv)
+{
+    int i, passed = 0;
+    const char *md = NULL;
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--md") == 0 && i + 1 < argc) {
+            md = argv[++i];
+        }
+    }
+    if (!util_file_exists(DATA "valid_comments.pgm")) {
+        fprintf(stderr, "error: run test_runner from the project root (tests/data not found)\n");
+        return 2;
+    }
+    util_mkdir("tests/out");
+    printf("imgproc test suite\n==================\n");
+    test_file_io();
+    test_geometry();
+    test_intensity();
+    test_filters();
+    test_edges();
+    test_lbp();
+    test_noise_metrics();
+    test_session();
+    for (i = 0; i < g_count; i++) {
+        passed += g_results[i].pass;
+    }
+    printf("==================\n%d of %d tests passed.\n", passed, g_count);
+    if (md != NULL) {
+        write_markdown(md, passed);
+    }
+    return passed == g_count ? 0 : 1;
+}

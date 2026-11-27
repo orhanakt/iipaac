@@ -1,0 +1,273 @@
+/*
+ * viewer.c - ASCII preview and Win32 GDI image window.
+ */
+#include "viewer.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void viewer_ascii(const Image *img, int cols)
+{
+    /* dark -> bright ramp */
+    static const char ramp[] = " .:-=+*#%@";
+    const int levels = (int)(sizeof ramp - 1);
+    int rows, x, y;
+    double sx, sy;
+    if (img == NULL) {
+        return;
+    }
+    if (cols < 16) cols = 16;
+    if (cols > img->width) cols = img->width;
+    /* console characters are about twice as tall as wide */
+    rows = (int)((double)img->height * cols / img->width / 2.0 + 0.5);
+    if (rows < 1) rows = 1;
+    if (rows > img->height) rows = img->height;
+    sx = (double)img->width / cols;
+    sy = (double)img->height / rows;
+    printf("  +");
+    for (x = 0; x < cols; x++) putchar('-');
+    printf("+\n");
+    for (y = 0; y < rows; y++) {
+        printf("  |");
+        for (x = 0; x < cols; x++) {
+            /* average the block that maps to this character */
+            int x0 = (int)(x * sx), x1 = (int)((x + 1) * sx);
+            int y0 = (int)(y * sy), y1 = (int)((y + 1) * sy);
+            long sum = 0, cnt = 0;
+            int i, j, idx;
+            if (x1 <= x0) x1 = x0 + 1;
+            if (y1 <= y0) y1 = y0 + 1;
+            for (j = y0; j < y1 && j < img->height; j++) {
+                for (i = x0; i < x1 && i < img->width; i++) {
+                    sum += IMG_AT(img, i, j);
+                    cnt++;
+                }
+            }
+            idx = cnt > 0 ? (int)((double)sum / cnt * (levels - 1) / img->maxval + 0.5) : 0;
+            if (idx < 0) idx = 0;
+            if (idx >= levels) idx = levels - 1;
+            putchar(ramp[idx]);
+        }
+        printf("|\n");
+    }
+    printf("  +");
+    for (x = 0; x < cols; x++) putchar('-');
+    printf("+\n");
+}
+
+#ifdef _WIN32
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#ifdef _MSC_VER
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "gdi32.lib")
+#endif
+
+typedef struct {
+    const Image *img[2];
+    const char *title[2];
+    int count;
+    BITMAPINFO *bmi[2];
+    unsigned char *bits[2];
+} ViewerData;
+
+static BITMAPINFO *make_bitmap(const Image *img, unsigned char **bits_out)
+{
+    BITMAPINFO *bmi;
+    unsigned char *bits;
+    int stride = (img->width + 3) & ~3, x, y, i;
+    bmi = (BITMAPINFO *)calloc(1, sizeof(BITMAPINFOHEADER) + 256 * sizeof(RGBQUAD));
+    bits = (unsigned char *)calloc((size_t)stride * (size_t)img->height, 1);
+    if (bmi == NULL || bits == NULL) {
+        free(bmi);
+        free(bits);
+        return NULL;
+    }
+    bmi->bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi->bmiHeader.biWidth = img->width;
+    bmi->bmiHeader.biHeight = -img->height; /* top-down */
+    bmi->bmiHeader.biPlanes = 1;
+    bmi->bmiHeader.biBitCount = 8;
+    bmi->bmiHeader.biCompression = BI_RGB;
+    bmi->bmiHeader.biClrUsed = 256;
+    for (i = 0; i < 256; i++) {
+        BYTE g = (BYTE)(i > img->maxval ? 255 : (i * 255 + img->maxval / 2) / img->maxval);
+        bmi->bmiColors[i].rgbRed = g;
+        bmi->bmiColors[i].rgbGreen = g;
+        bmi->bmiColors[i].rgbBlue = g;
+        bmi->bmiColors[i].rgbReserved = 0;
+    }
+    for (y = 0; y < img->height; y++) {
+        for (x = 0; x < img->width; x++) {
+            bits[(size_t)y * stride + x] = IMG_AT(img, x, y);
+        }
+    }
+    *bits_out = bits;
+    return bmi;
+}
+
+static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    ViewerData *vd = (ViewerData *)GetWindowLongPtrA(hwnd, GWLP_USERDATA);
+    switch (msg) {
+    case WM_CREATE: {
+        CREATESTRUCTA *cs = (CREATESTRUCTA *)lp;
+        SetWindowLongPtrA(hwnd, GWLP_USERDATA, (LONG_PTR)cs->lpCreateParams);
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (wp == VK_ESCAPE || wp == 'Q') {
+            DestroyWindow(hwnd);
+        }
+        return 0;
+    case WM_SIZE:
+        InvalidateRect(hwnd, NULL, TRUE);
+        return 0;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        RECT rc;
+        HDC hdc = BeginPaint(hwnd, &ps);
+        int i, pane_w, pane_h, label_h = 22;
+        GetClientRect(hwnd, &rc);
+        FillRect(hdc, &rc, (HBRUSH)GetStockObject(DKGRAY_BRUSH));
+        if (vd != NULL && vd->count > 0) {
+            pane_w = (rc.right - rc.left) / vd->count;
+            pane_h = (rc.bottom - rc.top) - label_h;
+            SetStretchBltMode(hdc, COLORONCOLOR);
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, RGB(255, 255, 255));
+            for (i = 0; i < vd->count; i++) {
+                const Image *img = vd->img[i];
+                double scale = (double)(pane_w - 10) / img->width;
+                double scale_h = (double)(pane_h - 10) / img->height;
+                int dw, dh, dx, dy;
+                char label[256];
+                if (scale_h < scale) scale = scale_h;
+                if (scale <= 0.0) scale = 0.01;
+                dw = (int)(img->width * scale);
+                dh = (int)(img->height * scale);
+                if (dw < 1) dw = 1;
+                if (dh < 1) dh = 1;
+                dx = i * pane_w + (pane_w - dw) / 2;
+                dy = label_h + (pane_h - dh) / 2;
+                StretchDIBits(hdc, dx, dy, dw, dh, 0, 0, img->width, img->height,
+                              vd->bits[i], vd->bmi[i], DIB_RGB_COLORS, SRCCOPY);
+                snprintf(label, sizeof label, "%s  (%dx%d, maxval %d, zoom %.0f%%)",
+                         vd->title[i] ? vd->title[i] : "", img->width, img->height,
+                         img->maxval, scale * 100.0);
+                TextOutA(hdc, i * pane_w + 6, 3, label, (int)strlen(label));
+            }
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    default:
+        break;
+    }
+    return DefWindowProcA(hwnd, msg, wp, lp);
+}
+
+int viewer_window_available(void)
+{
+    return 1;
+}
+
+int viewer_window(const Image *left, const char *left_title,
+                  const Image *right, const char *right_title,
+                  const char *window_title)
+{
+    static const char *cls_name = "ImgprocViewerWindow";
+    WNDCLASSA wc;
+    ViewerData vd;
+    HWND hwnd;
+    MSG msg;
+    HINSTANCE inst = GetModuleHandleA(NULL);
+    int i, total_w = 0, max_h = 0, win_w, win_h, ok = 1;
+
+    if (left == NULL) {
+        return 0;
+    }
+    memset(&vd, 0, sizeof vd);
+    vd.img[0] = left;
+    vd.title[0] = left_title;
+    vd.count = 1;
+    if (right != NULL) {
+        vd.img[1] = right;
+        vd.title[1] = right_title;
+        vd.count = 2;
+    }
+    for (i = 0; i < vd.count; i++) {
+        vd.bmi[i] = make_bitmap(vd.img[i], &vd.bits[i]);
+        if (vd.bmi[i] == NULL) {
+            ok = 0;
+        }
+        total_w += vd.img[i]->width + 20;
+        if (vd.img[i]->height > max_h) {
+            max_h = vd.img[i]->height;
+        }
+    }
+    if (ok) {
+        memset(&wc, 0, sizeof wc);
+        wc.lpfnWndProc = viewer_proc;
+        wc.hInstance = inst;
+        wc.lpszClassName = cls_name;
+        wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+        wc.hbrBackground = (HBRUSH)GetStockObject(DKGRAY_BRUSH);
+        if (!RegisterClassA(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+            ok = 0;
+        }
+    }
+    if (ok) {
+        /* initial size: images at 100% (at least 2x for tiny images),
+           limited to most of the screen */
+        int sw = GetSystemMetrics(SM_CXSCREEN) * 9 / 10;
+        int sh = GetSystemMetrics(SM_CYSCREEN) * 8 / 10;
+        int zoom = (total_w < 400 && max_h < 300) ? 3 : 1;
+        win_w = total_w * zoom + 40;
+        win_h = max_h * zoom + 90;
+        if (win_w < 480) win_w = 480;
+        if (win_h < 320) win_h = 320;
+        if (win_w > sw) win_w = sw;
+        if (win_h > sh) win_h = sh;
+        hwnd = CreateWindowA(cls_name, window_title ? window_title : "imgproc viewer",
+                             WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
+                             win_w, win_h, NULL, NULL, inst, &vd);
+        if (hwnd == NULL) {
+            ok = 0;
+        } else {
+            SetForegroundWindow(hwnd);
+            while (GetMessageA(&msg, NULL, 0, 0) > 0) {
+                TranslateMessage(&msg);
+                DispatchMessageA(&msg);
+            }
+        }
+    }
+    for (i = 0; i < vd.count; i++) {
+        free(vd.bmi[i]);
+        free(vd.bits[i]);
+    }
+    return ok;
+}
+
+#else
+
+int viewer_window_available(void)
+{
+    return 0;
+}
+
+int viewer_window(const Image *left, const char *left_title,
+                  const Image *right, const char *right_title,
+                  const char *window_title)
+{
+    (void)left; (void)left_title; (void)right; (void)right_title; (void)window_title;
+    return 0;
+}
+
+#endif

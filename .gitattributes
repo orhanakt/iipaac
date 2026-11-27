@@ -1,0 +1,11 @@
+# Images must never have their line endings converted (P5/BMP are binary).
+*.pgm binary
+*.bmp binary
+*.csv text eol=lf
+# Windows batch files need CRLF; Makefile needs LF.
+*.bat text eol=crlf
+Makefile text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.md text eol=lf
+*.txt text eol=lf

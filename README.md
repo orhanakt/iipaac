@@ -1,0 +1,225 @@
+# imgproc — Interactive Image Processing and Analysis Application in C
+
+CS3005 Term Project 1. A console application that loads grayscale PGM images, applies a
+sequence of image-processing operations (with undo/redo), analyses them, and saves the
+results. It includes the required noise-removal experiment and an automated test suite.
+All algorithms are implemented in plain C99/C11 with no external libraries.
+
+---
+
+## 1. Building
+
+### Windows (MSVC, as used for development)
+Requires *Visual Studio Build Tools* with the C++ workload. `build.bat` locates `cl.exe`
+automatically via `vswhere`.
+
+```powershell
+.\build.bat          # builds imgproc.exe and test_runner.exe (/W4 /WX: warnings are errors)
+.\build.bat test     # builds and runs all tests, writes docs\TEST_RESULTS.md
+.\build.bat clean
+```
+
+### Linux / macOS / MinGW (gcc or clang)
+```sh
+make                 # -std=c99 -Wall -Wextra -Wpedantic -Wshadow
+make test
+make experiment
+```
+
+**Dependencies:** a C compiler and the C standard library (`-lm`). On Windows the optional
+graphical viewer uses `user32`/`gdi32`, which are part of Windows. Nothing else.
+
+---
+
+## 2. Running
+
+```powershell
+.\imgproc.exe                                   # interactive menu
+.\imgproc.exe data\scene.pgm                    # menu with an image preloaded
+.\imgproc.exe --generate-samples data           # (re)create the sample images
+.\imgproc.exe --script scripts\demo_pipeline.txt
+.\imgproc.exe --batch scripts\batch_denoise.txt output\batch data\smooth.pgm data\edges.pgm data\texture.pgm
+.\imgproc.exe --experiment results              # required experiment + Canny study
+.\imgproc.exe --experiment results2 a.pgm b.pgm c.pgm   # experiment on your own images
+.\imgproc.exe --canny-study data\scene.pgm results\canny
+.\imgproc.exe --ops                             # list every operation / command
+```
+
+### Interactive menu
+```
+   1. Load image               2. Save current image
+   3. Info, statistics & histogram
+   4. Geometric transforms >   5. Intensity & histogram >
+   6. Spatial filters >        7. Edge detection >
+   8. Texture (LBP) >          9. Noise & quality metrics >
+  10. Undo                    11. Redo
+  12. Restore original        13. Operation history (show/export)
+  14. Compare with original   15. View image (ASCII / window)
+  16. Command prompt / run script
+  17. Experiments >           18. Generate sample images
+  19. Batch processing        20. Help (all operations)
+   0. Exit
+```
+The header always shows the file, size, maxval, number of applied operations,
+undo/redo depth and whether there are unsaved changes.
+
+Example session:
+```
+Choice: 1   ->  data/edges.pgm         (load)
+Choice: 6   ->  3 (median), K = 3       OK: median 3  (256x256 -> 256x256, 2.1 ms)
+Choice: 5   ->  3 (contrast stretch)    OK: contrast
+Choice: 7   ->  1 (Sobel), 2 (binary), threshold 40
+Choice: 10                              Undone: sobel 40
+Choice: 13  ->  export history.txt      (replayable script)
+Choice: 2   ->  result.pgm, P2
+Choice: 0
+```
+
+### Command prompt / scripts
+Menu option 16 and script files use the same command language: one command per line,
+`#` starts a comment.
+
+| Session commands | |
+|---|---|
+| `load PATH` · `save PATH [p2\|p5]` · `export_bmp PATH` · `mkdir DIR` | file handling |
+| `undo` · `redo` · `reset` | history control |
+| `info` · `view [COLS]` · `histogram [CSV]` · `history [PATH]` | inspection / export |
+| `compare REF.pgm` · `diff PATH [AMP]` | MSE / PSNR / SSIM, difference image |
+| `lbp_hist CSV [MODE]` · `lbp_compare PATH [MODE] [l1\|chi2\|inter]` | texture |
+| `canny_stages SIGMA LOW HIGH PREFIX` | save all Canny intermediate images |
+
+| Operations | Syntax |
+|---|---|
+| geometry | `enlarge F` · `reduce D` · `resize W H` · `rotate 90\|180\|270` · `rotate_any DEG [EXPAND] [FILL]` · `flip h\|v` · `crop X Y W H` |
+| intensity | `negative` · `brightness OFF` · `contrast [LOW% HIGH%]` · `gamma G` · `threshold T` · `otsu` · `adaptive K C` · `equalize` · `normalize` |
+| filters | `mean K` · `gaussian K SIGMA` · `median K` · `erode K` · `dilate K` · `unsharp K SIGMA AMOUNT` |
+| edges | `sobel [T]` · `prewitt [T]` · `canny SIGMA LOW HIGH` |
+| texture | `lbp [basic\|ri\|uniform]` |
+| noise | `saltpepper DENSITY SEED` · `gnoise SIGMA SEED` |
+
+In batch mode `$NAME`, `$IN` and `$OUT` are replaced by the input base name, the input
+path and the output directory.
+
+---
+
+## 3. Design decisions (documented as required by the specification)
+
+| Topic | Decision |
+|---|---|
+| **Image structure** | `Image { width, height, maxval, unsigned char *pixels }`, row-major, one `malloc`'d block (`src/image.h`). |
+| **Size limits / overflow** | width, height ≤ 65535 and width·height ≤ 10⁸ are checked *before* allocation (`image_size_ok`); all products are computed in `size_t`/`unsigned long long`. |
+| **maxval < 255** | The declared range is **preserved**: every operation clamps to `[0, maxval]`. Histograms always have 256 bins over 0–255; value `v` goes to bin `round(v·255/maxval)`. The `normalize` operation rescales to 0–255 explicitly. |
+| **Reduction** | Block averaging with rounding. **Incomplete edge blocks are discarded**: result is ⌊w/d⌋ × ⌊h/d⌋; `d` larger than the width or height is rejected. |
+| **Boundary policy** | **Replication** (clamp to the nearest border pixel) for every neighbourhood operation: mean, Gaussian, median, erosion/dilation, adaptive threshold, Sobel/Prewitt/Canny gradients. Works for images smaller than the window (even 1×1). |
+| **No in-place filtering** | Every filter reads from the unchanged source and writes a newly allocated image (the mean filter's separable pass uses its own buffer). Test T42 verifies this. |
+| **Intensity formulas** | negative `M−v`; brightness `clamp(v+o)`; contrast `(v−min)·M/(max−min)`, unchanged if `max = min`; threshold `v ≥ T → M`; equalization `round((cdf(v)−cdf_min)/(N−cdf_min)·M)`, unchanged if `N = cdf_min`. No division by zero is possible. |
+| **Gaussian** | kernel `exp(−(i²+j²)/2σ²)` normalised to sum 1 (separable implementation, shown in the menu). |
+| **Gradient scaling** | Input is mapped to 0–255. Sobel responses are divided by 4, Prewitt by 3, so magnitude = gray-level change per pixel (a 0→255 step gives 255). Thresholds for Sobel, Prewitt **and Canny** use this unit. Gradients are kept in `double`. |
+| **Canny** | Gaussian smoothing (kernel 2⌈3σ⌉+1) → Sobel magnitude/direction → non-maximum suppression (4 directions) → double threshold (`low < high` enforced) → hysteresis by flood fill from strong pixels through 8-connected weak pixels, which follows chains of any length (test T53). |
+| **LBP** | Neighbours visited clockwise from the top-left; top-left = bit 7 (MSB) … left = bit 0; bit = 1 if neighbour ≥ centre. Border pixels are 0 in the LBP image and **excluded** from the normalised 256-bin histogram. Distances: L1 (sum of absolute differences, 0–2), χ², 1 − intersection. A small distance means similar texture descriptors only, not the same object. |
+| **Noise** | Own PRNG (splitmix64 + xorshift64*), so seeds reproduce across compilers. Exactly `round(density·N)` distinct pixels are chosen (partial Fisher–Yates), half pepper (0) and half salt (maxval). The clean image is never modified. |
+| **PSNR** | `10·log10(M²/MSE)`; when MSE = 0 it is reported as `inf (perfect reconstruction)`. |
+| **Failure safety** | Operations always produce a new image; the current image is replaced only on success. A failed load keeps the previous image. Unsaved changes trigger save / discard / cancel before loading or exiting. |
+| **History** | Each undo entry stores the image **and** the pipeline, so undo, redo and reset (itself undoable) keep the history exact. The exported history is a runnable script (pipeline as commands, full log as comments); test T70 replays it and gets the identical image. A `save` line is exported only if the current image is the one that was saved. |
+
+---
+
+## 4. Source layout
+
+User interaction, core processing and file handling live in separate modules:
+
+| File | Responsibility |
+|---|---|
+| `src/main.c` | command-line options, starts the right mode |
+| `src/ui.c/.h` | interactive menus and validated input (**user interaction**) |
+| `src/image_io.c/.h` | PGM P2/P5 load/save, BMP export, histogram CSV (**file handling**) |
+| `src/image.c/.h` | `Image` structure, allocation, copy, clamping |
+| `src/transform.c/.h` | enlarge, reduce, bilinear resize, rotate, arbitrary rotation, flip, crop |
+| `src/intensity.c/.h` | point operations, statistics, histograms, equalization, Otsu, adaptive |
+| `src/filter.c/.h` | mean, Gaussian, median, erosion/dilation, unsharp mask |
+| `src/edge.c/.h` | Sobel, Prewitt, complete Canny pipeline |
+| `src/lbp.c/.h` | basic, rotation-invariant and uniform LBP, histograms, distances |
+| `src/noise.c/.h` | reproducible PRNG, salt-and-pepper and Gaussian noise |
+| `src/metrics.c/.h` | MSE, MAE, PSNR, SSIM, high-resolution timer |
+| `src/ops.c/.h` | table of all operations: parse ↔ format ↔ apply (shared by menu, scripts, history) |
+| `src/session.c/.h` | original/current image, 32-level undo/redo, unsaved flag |
+| `src/history.c/.h` | effective pipeline + chronological log, export as script |
+| `src/script.c/.h` | command interpreter, script runner, batch processing |
+| `src/experiment.c/.h` | required experiment and Canny study |
+| `src/samples.c/.h` | deterministic sample-image generator |
+| `src/viewer.c/.h` | ASCII preview and Win32 side-by-side image window |
+| `tests/test_main.c` | 71 automated tests; `tests/data/` holds the test PGM files |
+
+---
+
+## 5. Testing
+
+`.\build.bat test` (or `make test`) runs **71 tests**: normal, boundary and invalid-input
+cases. They cover every example the specification requires:
+
+| Required test | Test IDs |
+|---|---|
+| missing file, invalid identifier | T01–T04 |
+| comment lines, irregular whitespace | T05 |
+| invalid dimensions, out-of-range pixels | T06–T11, T14–T15 |
+| missing / malformed pixel data | T12–T13, T16, T20 |
+| constant-intensity image | T35, T45, T49 |
+| image smaller than the neighbourhood | T46, T59 |
+| invalid crop coordinates | T29, T68 |
+| four 90° rotations | T21 |
+| negative twice | T32 |
+| save and reload unchanged | T17–T19 |
+| hand-calculated filtering | T40, T41 (+ T42 in-place check) |
+| hand-calculated LBP | T54–T56 |
+| weak-edge chain in Canny hysteresis | T53 |
+
+`docs/TEST_RESULTS.md` is generated by the test program and lists input, expected result,
+actual result and PASS/FAIL for every test.
+
+---
+
+## 6. Experiment
+
+`.\imgproc.exe --experiment results` reproduces the required investigation:
+
+* Clean images: `data/smooth.pgm` (smooth regions), `data/edges.pgm` (sharp boundaries,
+  thin bars), `data/texture.pgm` (fine texture). All are generated deterministically.
+* Noise densities 5%, 10%, 20% with recorded seeds. For each image and density, **one** noisy
+  image is generated and every filter is applied to that same image.
+* Filters: mean and median, 3×3 and 5×5, plus a Gaussian (σ = 1) as an extension.
+* Measurements: MSE, PSNR, SSIM, MAE, **edge-region MSE** and flat-region MSE (detail
+  preservation, measured on pixels that are edges in the clean image), and time
+  (mean/min/max of 5 runs).
+* Outputs: `experiment_config.txt` (question, hypothesis, variables, seeds),
+  `experiment_results.csv`, `experiment_timings_raw.csv`, `experiment_summary.md` (tables),
+  and `images/` (clean, noisy and filtered images as PGM and BMP).
+* Supplementary Canny study on `data/scene.pgm` with four settings, plus intermediate stages
+  (smoothed, gradient magnitude, non-maximum suppression, weak/strong classification) in
+  `results/canny/`.
+
+---
+
+## 7. Optional extensions implemented
+
+| Extension (from the specification) | Where |
+|---|---|
+| Binary PGM (P5) load and save | `image_io.c`, `save PATH p5` |
+| Bilinear interpolation | `resize W H`, `rotate_any` |
+| Adaptive thresholding | `adaptive K C` (plus Otsu automatic threshold) |
+| Batch processing from an operation script | `--script`, `--batch`, menu 16/19 |
+| Graphical viewer | ASCII preview everywhere; Win32 window with original/current side by side |
+| Rotation-invariant LBP | `lbp ri`, plus uniform (riu2) LBP and χ²/intersection distances |
+
+Additional extras: multi-level undo **and redo**, undoable reset, replayable history,
+arbitrary-angle rotation, gamma correction, normalisation, erosion/dilation, unsharp masking,
+Gaussian noise, SSIM/MAE metrics, difference images, BMP export, Canny stage export,
+statistics (median, entropy), ASCII histogram, sample-image generator.
+
+---
+
+## 8. Still to be done by the group
+
+The specification also asks for items that only the students can produce:
+the **technical report** (10–15 pages), the **demonstration video**, the **contribution
+table**, the **AI-use statement** and a **version-control history**. See
+`docs/SUBMISSION_CHECKLIST.md` for templates.

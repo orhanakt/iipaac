@@ -1,0 +1,8 @@
+# batch_denoise.txt - applied to every input image by:
+#   imgproc --batch scripts/batch_denoise.txt output/batch data/smooth.pgm data/edges.pgm data/texture.pgm
+# $NAME = input base name, $OUT = output directory, $IN = input path.
+saltpepper 0.10 99
+save $OUT/$NAME_noisy.pgm
+median 3
+compare $IN              # PSNR of the denoised image against the clean input
+equalize

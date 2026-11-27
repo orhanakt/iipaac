@@ -1,0 +1,79 @@
+# Test results
+
+Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is an actual result produced by running the implementation.
+
+**71 of 71 tests passed.**
+
+| ID | Category | Test | Input | Expected | Actual | Result |
+|---|---|---|---|---|---|---|
+| T01 | file I/O | Missing file is reported | does_not_exist.pgm | NULL + 'cannot open' message | cannot open 'tests/data/does_not_exist.pgm' (file missing or not readable) | PASS |
+| T02 | file I/O | Invalid identifier P3 (colour PPM) rejected | bad_magic_p3.pgm | load rejected with explanatory message | unsupported format: P3 is an ASCII PPM (colour image); only grayscale PGM (P2 or P5) is supported | PASS |
+| T03 | file I/O | Invalid identifier 'XY' rejected | bad_magic_xy.pgm | load rejected with explanatory message | unsupported format: the file does not start with a PGM magic number; only grayscale PGM (P2 or P5) is supported | PASS |
+| T04 | file I/O | Empty file rejected | empty.pgm | load rejected with explanatory message | 'tests/data/empty.pgm' is empty or too short to be a PGM file | PASS |
+| T05 | file I/O | Comment lines and irregular whitespace accepted | valid_comments.pgm | 3x2, maxval 255, pixels 0,128,255,10,20,30 | 3x2 max 255: 0,128,255,10,20,30 | PASS |
+| T06 | file I/O | Zero width rejected | invalid_dims_zero.pgm | load rejected with explanatory message | invalid dimensions 0x5: width and height must be positive | PASS |
+| T07 | file I/O | Negative width rejected | invalid_dims_negative.pgm | load rejected with explanatory message | width must be positive (found '-3') | PASS |
+| T08 | file I/O | Non-numeric width rejected | invalid_dims_text.pgm | load rejected with explanatory message | header field width is not a valid number (found 'abc') | PASS |
+| T09 | file I/O | Oversized dimensions rejected (no overflow) | invalid_dims_overflow.pgm | load rejected with explanatory message | image 60000x60000 exceeds the supported size (100000000 pixels) | PASS |
+| T10 | file I/O | Pixel above maxval rejected | out_of_range_pixel.pgm | load rejected with explanatory message | pixel value 101 at row 1, column 0 is outside 0..100 | PASS |
+| T11 | file I/O | Negative pixel rejected | negative_pixel.pgm | load rejected with explanatory message | malformed pixel value '-5' at row 0, column 1 | PASS |
+| T12 | file I/O | Missing pixel data detected | missing_data.pgm | load rejected with explanatory message | missing pixel data: expected 9 values, found only 5 | PASS |
+| T13 | file I/O | Malformed pixel token detected | malformed_pixel.pgm | load rejected with explanatory message | malformed pixel value 'x3' at row 1, column 0 | PASS |
+| T14 | file I/O | maxval 0 rejected | maxval_zero.pgm | load rejected with explanatory message | invalid maximum gray value 0 (must be 1..255) | PASS |
+| T15 | file I/O | 16-bit maxval reported as unsupported | maxval_16bit.pgm | load rejected with explanatory message | maximum gray value 65535 means a 16-bit PGM; only 1..255 is supported | PASS |
+| T16 | file I/O | Incomplete header detected | header_incomplete.pgm | load rejected with explanatory message | header is incomplete: maxval is missing | PASS |
+| T17 | file I/O | Save P2 and reload: pixels unchanged | 64x48 scene | identical size, maxval, pixels | identical=1 | PASS |
+| T18 | file I/O | Save P5 (binary, ext.) and reload: pixels unchanged | 64x48 scene | identical, format P5 | identical=1 | PASS |
+| T19 | file I/O | maxval 15 preserved through save/reload | 2x2, maxval 15 | maxval 15, pixels 0,5,10,15 | maxval=15 | PASS |
+| T20 | file I/O | Truncated binary P5 data detected | P5 4x4 with 6 bytes | load rejected: missing pixel data | missing pixel data: expected 16 bytes, found only 6 | PASS |
+| T21 | geometry | Four 90-degree rotations restore the original | 37x23 image | identical to original; intermediate size 23x37 | equal=1, after one: 23x37 | PASS |
+| T22 | geometry | rotate 270 equals three rotations of 90 | 37x23 image | identical | equal=1 | PASS |
+| T23 | geometry | rotate 90 clockwise hand example | [1 2 3; 4 5 6] | 2x3: [4 1; 5 2; 6 3] | 4,1,5,2,6,3 | PASS |
+| T24 | geometry | Horizontal/vertical flip; flip twice = identity | [1 2 3; 4 5 6] | h: [3 2 1; 6 5 4], v: [4 5 6; 1 2 3], hh = original | h ok=1 v ok=1 hh ok=1 | PASS |
+| T25 | geometry | Enlarge x3 (nearest neighbour) | 3x2 image | 9x6, block copies | 9x6 | PASS |
+| T26 | geometry | Invalid enlargement factor 0 rejected | factor 0 | error | enlargement factor must be an integer 1..16 | PASS |
+| T27 | geometry | Reduce /2 by block averaging (hand computed) | 4x4 values 0..15 | 2x2: 3,5,11,13 | 3,5,11,13 | PASS |
+| T28 | geometry | Reduce non-divisible size discards edge blocks; too-large divisor rejected | 5x3 by 2, then by 4 | 2x1; divisor 4 > height 3 -> error | 2x1, d=4: divisor 4 is larger than the image (5x3) | PASS |
+| T29 | geometry | Invalid crop coordinates rejected | x=-1; x=18,w=5 on width 20; w=0 | all three rejected | crop origin (-1,0) must not be negative | PASS |
+| T30 | geometry | Valid crop extracts the right pixels | x=2 y=3 w=4 h=5 | 4x5, pixel(0,0)=src(2,3) | 4x5 | PASS |
+| T31 | geometry | [ext] Bilinear resize to same size and rotate_any(90) are exact | 40x30 scene | identical images | resize=1 rotate=1 | PASS |
+| T32 | intensity | Negative applied twice restores the original | 50x40 scene | identical | equal=1 | PASS |
+| T33 | intensity | Brightness offset clamps to 0..maxval | [250 5 100 0] +10 / -10 | +10: 255,15,110,10  -10: 240,0,90,0 | ok+=1 ok-=1 | PASS |
+| T34 | intensity | Contrast stretch maps [min,max] to [0,maxval] | [50 75 100 60] | 0,128,255,51  ((v-50)*255/50) | 0,128,255,51 | PASS |
+| T35 | intensity | Constant image: stretch/equalize unchanged, std 0, no division by zero | 8x8 all 77 | unchanged images, min=max=77, std=0 | stretch=1 equalize=1 std=0 | PASS |
+| T36 | intensity | Binary threshold v >= T; out-of-range T rejected | [10 127 128 200], T=128; T=300 | 0,0,255,255; T=300 error | ok=1, T=300: threshold must be within 0..255 | PASS |
+| T37 | intensity | Statistics and 256-bin histogram (incl. maxval-15 normalisation) | [0 255 255 255]; maxval-15 image [0 5 10 15] | mean 191.25, std 255*sqrt(3)/4 = 110.418, bins 0/255; v=15 -> bin 255, v=5 -> bin 85 | mean 191.2500 std 110.4182 bins0=1 bin255=3 | PASS |
+| T38 | intensity | Histogram equalization spreads values over the full range | 50x40 scene | min 0, max 255 | min 0 max 255 | PASS |
+| T39 | intensity | [ext] Otsu threshold separates two clusters | [20 22 25 200 210 220] | 26 <= T <= 200 | T = 26 | PASS |
+| T40 | filter | Hand-calculated 3x3 mean filter (replicate border) | [10 20 30;40 50 60;70 80 90] | 23,30,37,43,50,57,63,70,77 | 23,30,37,43,50,57,63,70,77 | PASS |
+| T41 | filter | Hand-calculated 3x3 median filter (replicate border) | [10 20 30;40 50 60;70 80 90] | 20,30,30,40,50,60,70,70,80 | 20,30,30,40,50,60,70,70,80 | PASS |
+| T42 | filter | Filter reads unchanged source (impulse response symmetric) | 5x5 zeros, centre 90 | 3x3 block of 10, zeros elsewhere | block ok=1 | PASS |
+| T43 | filter | Median removes an isolated impulse | 5x5 zeros, centre 90 | all zero | centre=0 | PASS |
+| T44 | filter | Gaussian kernel normalised and symmetric | 5x5, sigma 1.0 | sum = 1, k(0,0)=k(4,4), centre largest | sum=1.000000000000000 centre=0.16210 | PASS |
+| T45 | filter | Gaussian of a constant image is unchanged | 9x7 all 123, 5x5 sigma 2 | identical | equal=1 | PASS |
+| T46 | filter | Image smaller than the 5x5 neighbourhood | 2x2 [10 200; 60 120] | 2x2 outputs, mean(0,0) = 85 | mean(0,0)=85 median(0,0)=60 | PASS |
+| T47 | filter | Even size and sigma = 0 rejected | K=4; sigma=0 | both rejected | Gaussian standard deviation must be positive (0 < sigma <= 100) | PASS |
+| T48 | edge | Sobel on a vertical step: strength 255 at the boundary, 0 elsewhere | 8x6, columns 0-3 = 0, 4-7 = 255 | x=3,4 -> 255; x=0,7 -> 0 | x3=255 x4=255 x0=0 | PASS |
+| T49 | edge | Constant image has no edges (Sobel, Prewitt, Canny) | 6x6 all 90 | all outputs 0 | max 0 0 0 | PASS |
+| T50 | edge | Prewitt with threshold gives a binary edge map | step, T=100 | only 0/255; x=3,4 edges | x3=255 x1=0 | PASS |
+| T51 | edge | Canny rejects low >= high threshold | low 40, high 20 | error | Canny low threshold (40) must be below the high threshold (20) | PASS |
+| T52 | edge | Canny on a step: one-pixel-thin vertical edge | 32x16 step 0|200 | exactly one edge pixel per row | thin=1 | PASS |
+| T53 | edge | Canny hysteresis keeps a weak chain linked to a strong edge | strong (1,2) + 6 weak pixels in a chain, isolated weak pair | 7 edge pixels incl. far end (7,2); isolated pair dropped | chain kept=1 total=7 far-end=1 isolated=0 | PASS |
+| T54 | LBP | Hand-calculated LBP code | [90 20 60; 10 50 80; 30 70 40] | bits 1,0,1,1,0,1,0,0 (TL..L) = 180 | code = 180 | PASS |
+| T55 | LBP | LBP image border = 0, histogram excludes border | same 3x3 | centre 180, borders 0, 1 pixel counted, hist[180]=1 | centre=180 used=1 | PASS |
+| T56 | LBP | [ext] Rotation-invariant and uniform mapping | code 180 = 10110100 | ri = 45 (00101101), 6 transitions -> uniform code 9 | ri=45 transitions=6 uniform=9 | PASS |
+| T57 | LBP | Normalised histogram sums to 1; L1 distance 0 for itself, > 0 otherwise | texture vs smooth (64x64) | sum 1, d(self)=0, d(other)>0, d<=2 | sum=1.000000000 d(self)=0 d(other)=1.5624 | PASS |
+| T58 | LBP | [ext] Rotation-invariant LBP histogram unchanged by a 90-degree rotation | texture 64x64 and its rotation | distance 0 | d=0 | PASS |
+| T59 | LBP | LBP rejects images smaller than 3x3 | 2x2 image | error | LBP needs an image of at least 3x3 pixels | PASS |
+| T60 | noise | Salt-and-pepper density is exact | 256x256 constant, density 0.05 | round(0.05*65536) = 3277 pixels changed, ~half salt | changed=3277 salt=1639 | PASS |
+| T61 | noise | Same seed reproduces the noise; other seed differs; clean image untouched | seed 42 twice, seed 43 | n(42)==n(42), n(42)!=n(43), clean unchanged | same=1 different=1 clean-intact=1 | PASS |
+| T62 | noise | Invalid density rejected | density 1.5 | error | noise density must be within 0..1 (e.g. 0.05 for 5%) | PASS |
+| T63 | metrics | Identical images: MSE 0, PSNR infinite (no division by zero) | image vs copy | MSE 0, PSNR 'inf (perfect reconstruction)', SSIM 1 | MSE 0, PSNR inf (perfect reconstruction), SSIM 1.0000 | PASS |
+| T64 | metrics | Known MSE/PSNR | constant 100 vs constant 110 | MSE 100, PSNR 10*log10(255^2/100) = 28.1308 dB | MSE 100.0000 PSNR 28.1308 | PASS |
+| T65 | session | Failed load keeps the session empty | missing file | load fails, no image | cannot open 'tests/data/does_not_exist.pgm' (file missing or not readable) | PASS |
+| T66 | session | Undo restores the previous image and history | median 3, contrast, sobel, undo | image = after 2 ops, pipeline 'median 3, contrast', log records undo | pipeline=2 last=contrast | PASS |
+| T67 | session | [ext] Redo re-applies the undone operation | redo | pipeline 3, last 'sobel' | pipeline=3 | PASS |
+| T68 | session | Failed operation leaves image and history unchanged | crop 50 30 20 20 on 60x40 | error; image and pipeline unchanged | crop rectangle x=50 y=30 w=20 h=20 lies outside the 60x40 image | PASS |
+| T69 | session | Reset restores the original; reset itself can be undone | reset, undo | after reset: original, empty pipeline; after undo: 3 ops again | reset ok=1 pipeline after undo=3 | PASS |
+| T70 | session | Exported history replays to the identical image | history.txt via script | replay succeeds, image identical | identical=1 | PASS |
+| T71 | session | Invalid commands rejected by the parser | 'blur 3', 'gaussian 5', 'median three' | unknown op; wrong parameter count; not an integer | unknown operation 'blur' (type 'ops' or 'help' for the list) / wrong number of parameters; usage: gaussian K SIGMA | PASS |

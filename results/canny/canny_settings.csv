@@ -1,0 +1,5 @@
+image,sigma,low,high,edge_pixels,edge_percent,time_ms,output
+scene,1.40,3.0,8.0,11285,14.694,4.219,scene_canny_s1.4_l3_h8
+scene,1.40,10.0,25.0,1989,2.590,3.763,scene_canny_s1.4_l10_h25
+scene,1.40,25.0,50.0,1320,1.719,3.932,scene_canny_s1.4_l25_h50
+scene,2.50,10.0,25.0,1734,2.258,5.118,scene_canny_s2.5_l10_h25

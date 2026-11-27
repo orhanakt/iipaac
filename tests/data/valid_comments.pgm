@@ -1,0 +1,8 @@
+P2
+# comment right after the magic number
+  3    2 # trailing comment on the size line
+# a full comment line
+255
+0   128
+  255
+	10 20		30

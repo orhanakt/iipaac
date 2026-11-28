@@ -1,0 +1,13 @@
+id,comparison,density,n,mean_diff,sd_diff,ci95_low,ci95_high,a_greater,verdict
+H1,"PSNR median3 - mean3",0.05,30,14.319051,12.992058,9.468281,19.169820,30,supported
+H1,"PSNR median3 - mean3",0.10,30,9.874795,8.191231,6.816483,12.933108,30,supported
+H1,"PSNR median3 - mean3",0.20,30,5.639245,4.065183,4.121451,7.157039,30,supported
+H1,"PSNR median5 - mean5",0.05,30,10.403193,13.059392,5.527283,15.279102,30,supported
+H1,"PSNR median5 - mean5",0.10,30,10.541259,13.608969,5.460157,15.622361,20,supported
+H1,"PSNR median5 - mean5",0.20,30,10.189447,13.260042,5.238622,15.140272,20,supported
+H2,"PSNR median5 - median3",0.05,30,-3.723266,5.368153,-5.727542,-1.718990,3,supported
+H2,"PSNR median5 - median3",0.10,30,1.211983,8.820127,-2.081136,4.505103,10,no prediction (no clear difference)
+H2,"PSNR median5 - median3",0.20,30,5.546735,11.732083,1.166396,9.927075,10,supported
+H3,"edge MSE median5 - median3",0.05,20,2056.641777,1369.894818,1415.518636,2697.764919,20,supported
+H3,"edge MSE median5 - median3",0.10,20,2044.086388,1277.457940,1446.224539,2641.948236,20,supported
+H3,"edge MSE median5 - median3",0.20,20,1821.975570,1152.963088,1282.378436,2361.572703,20,supported

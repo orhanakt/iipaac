@@ -801,7 +801,7 @@ static void experiment_menu(void)
         const char *list[16];
         char *tokens[16];
         int n = 0;
-        long reps;
+        long reps, seeds;
         if (choice == 1) {
             int i;
             for (i = 0; i < 3; i++) {
@@ -826,7 +826,9 @@ static void experiment_menu(void)
                 return;
             }
         }
-        if (!ui_read_int_default("  Timing repetitions per configuration (1..50, Enter = 5): ", 1, 50, 5, &reps)) return;
+        if (!ui_read_int_default("  Noise seeds per condition (1..100, Enter = 10): ", 1, 100, 10, &seeds)) return;
+        if (!ui_read_int_default("  Timing repetitions per measurement (1..50, Enter = 3): ", 1, 50, 3, &reps)) return;
+        cfg.nseeds = (int)seeds;
         cfg.repetitions = (int)reps;
         if (!experiment_run(&cfg, outdir, list, n, err, sizeof err)) {
             printf("  Experiment failed: %s\n", err);

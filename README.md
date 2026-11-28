@@ -26,7 +26,8 @@ make test
 make experiment
 ```
 
-**Dependencies:** a C compiler and the C standard library (`-lm`). On Windows the optional
+**Dependencies:** a C compiler and the C standard library (`-lm`). Charts only: Python 3
+with matplotlib (`tools/plot_results.py`). On Windows the optional
 graphical viewer uses `user32`/`gdi32`, which are part of Windows. Nothing else.
 
 ---
@@ -180,22 +181,50 @@ actual result and PASS/FAIL for every test.
 
 ## 6. Experiment
 
-`.\imgproc.exe --experiment results` reproduces the required investigation:
+```powershell
+.\imgproc.exe --experiment results      # measurements (about 6 s)
+python tools\plot_results.py            # charts -> results\plots
+```
+
+**Design**
 
 * Clean images: `data/smooth.pgm` (smooth regions), `data/edges.pgm` (sharp boundaries,
   thin bars), `data/texture.pgm` (fine texture). All are generated deterministically.
-* Noise densities 5%, 10%, 20% with recorded seeds. For each image and density, **one** noisy
-  image is generated and every filter is applied to that same image.
+  `--experiment OUTDIR a.pgm b.pgm ...` runs the same experiment on your own images.
+* Noise densities 5%, 10%, 20%. For every image and density the measurement is repeated with
+  **10 independent noise seeds** (seed = base + 1000·image + 100·density + s, recorded). Each
+  noisy image is filtered by every configuration, so comparisons are **paired**.
 * Filters: mean and median, 3×3 and 5×5, plus a Gaussian (σ = 1) as an extension.
 * Measurements: MSE, PSNR, SSIM, MAE, **edge-region MSE** and flat-region MSE (detail
-  preservation, measured on pixels that are edges in the clean image), and time
-  (mean/min/max of 5 runs).
-* Outputs: `experiment_config.txt` (question, hypothesis, variables, seeds),
-  `experiment_results.csv`, `experiment_timings_raw.csv`, `experiment_summary.md` (tables),
-  and `images/` (clean, noisy and filtered images as PGM and BMP).
-* Supplementary Canny study on `data/scene.pgm` with four settings, plus intermediate stages
-  (smoothed, gradient magnitude, non-maximum suppression, weak/strong classification) in
-  `results/canny/`.
+  preservation: error on the pixels that are edges in the clean image), and time
+  (3 timing runs per measurement).
+* Hypotheses H1–H3 are written to `experiment_config.txt` before the run and tested with
+  paired differences and 95% confidence intervals (Student t). A hypothesis counts as
+  *supported* only when the whole interval lies on the predicted side of zero.
+
+**Outputs** (in `results/`)
+
+| File | Content |
+|---|---|
+| `experiment_config.txt` | question, hypotheses, variables, seeds, settings |
+| `experiment_results.csv` | raw data: one row per (image, density, seed, filter, size) |
+| `experiment_timings_raw.csv` | every individual timing run |
+| `experiment_summary.csv` / `.md` | mean ± sd per image and over all images |
+| `experiment_hypotheses.csv` | paired differences, 95% CI, verdict for H1–H3 |
+| `images/` | clean, noisy and filtered images (PGM + BMP, seed index 0) |
+| `canny/` | Canny with four settings on `data/scene.pgm`, plus intermediate stages |
+| `plots/` | report figures from `tools/plot_results.py` (see below) |
+
+**Charts** (`tools/plot_results.py`, needs Python 3 with matplotlib; the specification allows
+external tools for charts, while all processing and measuring is done in C):
+`1_psnr_vs_density`, `2_edge_mse_vs_density`, `3_tradeoff` (noise left vs. detail lost),
+`4_time`, `5_hypotheses` (confidence-interval plot), `6_visual_comparison`,
+`7_canny_thresholds`.
+
+**Results of the current run** (`results/experiment_summary.md`): H1 (median beats mean) is
+supported at every density and size. H2 is supported: 3×3 median is better at 5%, 5×5
+median at 20%, with no clear difference at 10%. H3 (5×5 median loses more detail) is
+supported at every density. Best configuration: median 3×3 at 5%, median 5×5 at 10% and 20%.
 
 ---
 

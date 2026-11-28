@@ -1,18 +1,27 @@
 Experiment configuration (written automatically by imgproc)
-Run at: 2026-11-28 00:41:43
+Run at: 2026-11-28 19:02:11
 
 Research question: How do filter type and neighbourhood size affect the removal
 of salt-and-pepper noise and the preservation of image detail?
 
-Hypothesis: the median filter gives a lower MSE / higher PSNR than the mean filter
-at every density, because impulse values are outliers that the median ignores while
-the mean spreads them into the neighbourhood. Larger (5x5) windows remove more noise
-at high densities but blur fine detail (higher edge-region MSE), so 3x3 should win at
-low densities and 5x5 may win at 20% density, especially on smooth images.
+Hypotheses (stated before the run):
+  H1  The median filter gives a higher PSNR than the mean filter of the same size
+      at every density, because impulses are outliers that the median ignores while
+      the mean spreads them into the neighbourhood.
+  H2  For the median filter, 3x3 beats 5x5 in PSNR at low density (5%), because the
+      larger window removes detail without removing more noise, while 5x5 beats 3x3
+      at high density (20%), because a 3x3 window then often holds a majority of
+      noisy pixels. No prediction is made for 10%.
+  H3  The 5x5 median destroys more detail than the 3x3 median: higher MSE on the
+      edge pixels of the clean image, at every density.
 
 Independent variables: filter type, neighbourhood size, noise density, image
 Dependent variables:   MSE, PSNR, SSIM, MAE, edge-region MSE, flat-region MSE, time
-Controlled: same noisy image for every filter, fixed seeds, replicate border policy
+Controlled: the same noisy image for every filter, recorded seeds, replicate border
+            policy, same machine and build for all timings
+Repetition: 10 independent noise seeds per (image, density); results are reported as
+            mean +- sample standard deviation; hypotheses are tested with paired
+            differences on the same noisy image (95% confidence interval, Student t).
 
 Images:
   [0] data/smooth.pgm
@@ -22,7 +31,8 @@ Noise densities: 0.05 0.10 0.20
 Neighbourhood sizes: 3x3 5x5
 Filters: mean, median, gaussian (extension)
 Gaussian sigma: 1.000
-Seed for image i, density j: 20261128 + 1000*i + j
-Timing repetitions per configuration: 5 (wall clock, high-resolution timer)
+Seed for image i, density j, seed index s: 20261128 + 1000*i + 100*j + s
+Timing repetitions per measurement: 3 (wall clock, high-resolution timer)
 Edge pixels: Sobel magnitude of the CLEAN image >= 20.0 gray levels/pixel
-Boundary policy: replication. PSNR = 10 log10(MAX^2/MSE); 'inf' when MSE = 0.
+Boundary policy: replication. PSNR = 10 log10(MAX^2/MSE); 'inf' when MSE = 0
+(counted as 100 dB inside averages).

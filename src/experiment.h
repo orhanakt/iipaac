@@ -3,11 +3,13 @@
  *   "How do filter type and neighbourhood size affect the removal of
  *    salt-and-pepper noise and the preservation of image detail?"
  *
- * For every clean image and noise density, ONE noisy image is generated
- * (fixed, recorded seed) and every filter configuration is applied to
+ * For every clean image, noise density and seed (default 10 seeds), ONE
+ * noisy image is generated
+ * (recorded seed) and every filter configuration is applied to
  * that same noisy image. Measured: MSE, PSNR, SSIM, MAE, MSE restricted
  * to edge pixels / flat pixels of the clean image (detail preservation),
- * and processing time (several repetitions).
+ * and processing time. Results are mean +- sd over the seeds, and the
+ * hypotheses are tested with paired differences and 95% confidence intervals.
  * Supplementary: Canny with several threshold settings on one image.
  */
 #ifndef EXPERIMENT_H
@@ -26,7 +28,8 @@ typedef struct {
     int include_gaussian;       /* extension: also test a Gaussian filter */
     double gaussian_sigma;
     unsigned long long base_seed;
-    int repetitions;            /* timing repetitions per configuration  */
+    int nseeds;                 /* independent noise seeds per condition  */
+    int repetitions;            /* timing repetitions per measurement     */
     double edge_threshold;      /* Sobel magnitude defining "edge" pixels */
     int save_images;            /* write noisy/filtered images (PGM+BMP)  */
 } ExperimentConfig;

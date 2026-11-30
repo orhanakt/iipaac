@@ -1,0 +1,8 @@
+# failing_script.txt - used by "build.bat memcheck/asan" to check that the
+# error path (a script stopping on an invalid command) frees all memory.
+load data/scene.pgm
+median 3
+lbp ri
+undo
+crop 9999 0 10 10
+negative

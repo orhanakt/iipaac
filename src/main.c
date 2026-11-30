@@ -16,6 +16,7 @@
 #include "script.h"
 #include "session.h"
 #include "ui.h"
+#include "memcheck.h"
 #include "util.h"
 
 #include <stdio.h>
@@ -54,6 +55,8 @@ int main(int argc, char **argv)
 {
     char err[ERR_LEN];
     const char *prog = "imgproc";
+
+    memcheck_begin("imgproc");
 
     if (argc < 2) {
         return ui_run(NULL);

@@ -13,6 +13,7 @@
 #include "image_io.h"
 #include "intensity.h"
 #include "lbp.h"
+#include "memcheck.h"
 #include "metrics.h"
 #include "noise.h"
 #include "ops.h"
@@ -787,6 +788,303 @@ static void test_session(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* Robustness                                                          */
+/* ------------------------------------------------------------------ */
+
+/* 1 if img is a structurally valid image */
+static int image_valid(const Image *img)
+{
+    size_t i, n;
+    if (img == NULL || img->pixels == NULL || !image_size_ok(img->width, img->height) ||
+        img->maxval < 1 || img->maxval > 255) {
+        return 0;
+    }
+    n = image_pixel_count(img);
+    for (i = 0; i < n; i++) {
+        if (img->pixels[i] > img->maxval) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int write_bytes(const char *path, const unsigned char *data, size_t len)
+{
+    FILE *f = fopen(path, "wb");
+    int ok;
+    if (f == NULL) {
+        return 0;
+    }
+    ok = fwrite(data, 1, len, f) == len;
+    return fclose(f) == 0 && ok;
+}
+
+static void test_robustness(void)
+{
+    char err[ERR_LEN] = "";
+    Image *img;
+
+    /* Windows line endings */
+    {
+        static const int expect[6] = { 1, 2, 3, 4, 5, 255 };
+        char buf[64];
+        img = pgm_load(DATA "crlf_windows.pgm", NULL, err, sizeof err);
+        format_pixels(img, buf, sizeof buf);
+        record("robustness", "P2 file with Windows CRLF line endings and a comment", "crlf_windows.pgm",
+               "3x2, pixels 1,2,3,4,5,255", img && img->width == 3 && img->height == 2 && pixels_match(img, expect, 6),
+               "%s", img ? buf : err);
+        image_free(img);
+    }
+
+    /* Loader fuzzing: mutated valid files and random garbage must never
+       crash; each result is either a valid image or an error message. */
+    {
+        static const char p2_text[] = "P2\n# fuzz base\n5 4\n200\n0 10 20 30 40\n50 60 70 80 90\n"
+                                      "100 110 120 130 140\n150 160 170 180 200\n";
+        unsigned char base_p5[11 + 20], buf[256];
+        Rng rng;
+        int iter, accepted = 0, rejected = 0, bad = 0;
+        const int iterations = 3000;
+        memcpy(base_p5, "P5\n5 4\n200\n", 11);
+        for (iter = 0; iter < 20; iter++) base_p5[11 + iter] = (unsigned char)(iter * 10);
+        rng_seed(&rng, 2026);
+        for (iter = 0; iter < iterations; iter++) {
+            size_t len;
+            int m, mutations = 1 + (int)rng_range(&rng, 4);
+            if (iter % 10 == 9) {
+                /* random garbage, sometimes with a valid magic number */
+                len = rng_range(&rng, 120);
+                for (m = 0; m < (int)len; m++) buf[m] = (unsigned char)rng_range(&rng, 256);
+                if (len >= 2 && (iter % 20 == 9)) { buf[0] = 'P'; buf[1] = (unsigned char)(iter % 40 == 9 ? '2' : '5'); }
+            } else {
+                if (iter % 2 == 0) {
+                    len = sizeof p2_text - 1;
+                    memcpy(buf, p2_text, len);
+                } else {
+                    len = sizeof base_p5;
+                    memcpy(buf, base_p5, len);
+                }
+                for (m = 0; m < mutations; m++) {
+                    unsigned long kind = rng_range(&rng, 4), pos = len ? rng_range(&rng, (unsigned long)len) : 0;
+                    if (kind == 0 && len > 0) {                       /* replace a byte */
+                        static const char pick[] = "0123456789 -#\n\r\tPx9";
+                        buf[pos] = rng_range(&rng, 2) ? (unsigned char)pick[rng_range(&rng, (unsigned long)(sizeof pick - 1))]
+                                                      : (unsigned char)rng_range(&rng, 256);
+                    } else if (kind == 1 && len > 0) {                /* delete a byte */
+                        memmove(buf + pos, buf + pos + 1, len - pos - 1);
+                        len--;
+                    } else if (kind == 2 && len + 1 < sizeof buf) {   /* insert a byte */
+                        memmove(buf + pos + 1, buf + pos, len - pos);
+                        buf[pos] = (unsigned char)"9 #\n"[rng_range(&rng, 4)];
+                        len++;
+                    } else {                                          /* truncate */
+                        len = pos;
+                    }
+                }
+            }
+            if (!write_bytes(OUT "fuzz.pgm", buf, len)) {
+                bad++;
+                continue;
+            }
+            err[0] = '\0';
+            img = pgm_load(OUT "fuzz.pgm", NULL, err, sizeof err);
+            if (img != NULL) {
+                if (image_valid(img)) accepted++; else bad++;
+                image_free(img);
+            } else {
+                if (err[0] != '\0') rejected++; else bad++;
+            }
+        }
+        record("robustness", "Loader fuzz test: 3000 corrupted / random files", "mutated P2/P5 files, random bytes",
+               "no crash; every file gives a valid image or an error message", bad == 0 && accepted + rejected == iterations,
+               "%d accepted as valid, %d rejected with a message, %d invalid outcomes", accepted, rejected, bad);
+    }
+
+    /* Random command sequences: thousands of operations with random (often
+       invalid) parameters, undo, redo and reset. The image must always stay
+       valid, and replaying the recorded pipeline must reproduce it. */
+    {
+        static const char *params[] = { "-5", "0", "1", "2", "3", "5", "7", "15", "16", "90", "180", "270",
+                                        "h", "v", "0.5", "1.4", "40", "255", "300", "abc", "1e9", "-1e9",
+                                        "basic", "ri", "uniform", "0.1", "25%" };
+        const int nparams = (int)(sizeof params / sizeof params[0]);
+        Session s;
+        Rng rng;
+        int step, ok_ops = 0, failed_ops = 0, invalid = 0, replay_checks = 0, replay_bad = 0;
+        const int steps = 4000;
+        Image *start = sample_scene(24, 18);
+        session_init(&s);
+        rng_seed(&rng, 77);
+        session_set_image(&s, start, "fuzz-start", err, sizeof err);
+        for (step = 0; step < steps; step++) {
+            unsigned long r = rng_range(&rng, 100);
+            char line[128], label[128];
+            if (r < 8) {
+                session_undo(&s, label, sizeof label, err, sizeof err);
+            } else if (r < 12) {
+                session_redo(&s, label, sizeof label, err, sizeof err);
+            } else if (r < 14 || image_pixel_count(s.current) > 20000) {
+                session_reset(&s, err, sizeof err);
+            } else {
+                Op op;
+                int k, np = (int)rng_range(&rng, 5);
+                snprintf(line, sizeof line, "%s", op_info((OpType)rng_range(&rng, OP_COUNT))->name);
+                for (k = 0; k < np; k++) {
+                    strcat(line, " ");
+                    strcat(line, params[rng_range(&rng, (unsigned long)nparams)]);
+                }
+                if (op_parse_line(line, &op, err, sizeof err) && session_apply(&s, &op, err, sizeof err)) {
+                    ok_ops++;
+                } else {
+                    failed_ops++;
+                }
+            }
+            if (!image_valid(s.current)) {
+                invalid++;
+            }
+            if (step % 50 == 49) {
+                /* replay the effective pipeline on the original image */
+                Image *cur = image_clone(s.original);
+                size_t i;
+                replay_checks++;
+                for (i = 0; cur != NULL && i < s.history.pipeline.count; i++) {
+                    Op op;
+                    Image *next = NULL;
+                    if (op_parse_line(s.history.pipeline.items[i], &op, err, sizeof err)) {
+                        next = op_apply(cur, &op, err, sizeof err);
+                    }
+                    image_free(cur);
+                    cur = next;
+                }
+                if (!image_equal(cur, s.current)) {
+                    replay_bad++;
+                }
+                image_free(cur);
+            }
+        }
+        record("robustness", "4000 random commands (often invalid), undo, redo, reset",
+               "random op names and parameters on a 24x18 image",
+               "no crash, image always valid, history replay always reproduces the image",
+               invalid == 0 && replay_bad == 0 && ok_ops > 0 && failed_ops > 0,
+               "%d applied, %d rejected, %d invalid states, %d/%d replays identical", ok_ops, failed_ops,
+               invalid, replay_checks - replay_bad, replay_checks);
+        session_free(&s);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* End-to-end: drive the real interactive program through its menu     */
+/* ------------------------------------------------------------------ */
+
+static const char *g_imgproc = NULL;
+
+static int write_text(const char *path, const char *text)
+{
+    return write_bytes(path, (const unsigned char *)text, strlen(text));
+}
+
+static int file_contains(const char *path, const char *needle)
+{
+    FILE *f = fopen(path, "rb");
+    char *buf;
+    long len;
+    int found = 0;
+    if (f == NULL) return 0;
+    fseek(f, 0, SEEK_END);
+    len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    buf = (char *)malloc((size_t)len + 1);
+    if (buf != NULL) {
+        size_t got = fread(buf, 1, (size_t)len, f);
+        buf[got] = '\0';
+        found = strstr(buf, needle) != NULL;
+        free(buf);
+    }
+    fclose(f);
+    return found;
+}
+
+static void test_end_to_end(void)
+{
+    char err[ERR_LEN] = "", cmd[PATH_LEN];
+    Image *src, *expected = NULL, *got;
+    int rc;
+
+    if (g_imgproc == NULL || !util_file_exists(g_imgproc)) {
+        record("end-to-end", "Interactive session through the menu", "menu_input.txt",
+               "program available", 0, "%s not found (build imgproc first)", g_imgproc ? g_imgproc : "imgproc");
+        return;
+    }
+    /* an image the program has never seen: generated here, saved as P5 */
+    src = sample_texture(70, 50);
+    pgm_save(src, OUT "unfamiliar.pgm", PGM_FORMAT_P5, err, sizeof err);
+    remove(OUT "e2e_result.pgm");
+    remove(OUT "e2e_history.txt");
+    /* the completion-standard scenario, with invalid inputs mixed in:
+       load, median 3, contrast, Sobel, threshold, undo, failed crop, save,
+       export history, exit */
+    write_text(OUT "menu_input.txt",
+               "abc\n"                              /* invalid menu choice     */
+               "99\n"                               /* out-of-range choice     */
+               "1\n" OUT "unfamiliar.pgm\n"         /* load                    */
+               "6\n3\n3\n"                          /* median 3x3              */
+               "5\n3\n"                             /* contrast stretch        */
+               "7\n1\n1\n"                          /* Sobel, grayscale        */
+               "5\n5\n60\n"                         /* threshold 60            */
+               "10\n"                               /* undo threshold          */
+               "4\n8\n500\n0\n10\n10\n"             /* invalid crop -> fails   */
+               "2\n" OUT "e2e_result.pgm\n1\n"      /* save as P2              */
+               "13\ny\n" OUT "e2e_history.txt\n"    /* export history          */
+               "0\n");                              /* exit                    */
+    snprintf(cmd, sizeof cmd, "\"%s\" < " OUT "menu_input.txt > " OUT "menu_output.txt 2>&1", g_imgproc);
+    rc = system(cmd);
+
+    /* expected result computed directly with the library */
+    if (src != NULL) {
+        Image *a = filter_median(src, 3, err, sizeof err);
+        Image *b = a ? intensity_contrast_stretch(a, 0, 100, err, sizeof err) : NULL;
+        expected = b ? edge_detect(b, EDGE_SOBEL, -1.0, err, sizeof err) : NULL;
+        image_free(a);
+        image_free(b);
+    }
+    got = pgm_load(OUT "e2e_result.pgm", NULL, err, sizeof err);
+    record("end-to-end", "Completion standard via the real menu (invalid input mixed in)",
+           "load unfamiliar P5 -> median 3 -> contrast -> Sobel -> threshold -> undo -> bad crop -> save -> exit",
+           "exit code 0; saved image = median+contrast+Sobel computed directly; errors reported",
+           rc == 0 && got != NULL && image_equal(got, expected) &&
+           file_contains(OUT "menu_output.txt", "Invalid input") &&
+           file_contains(OUT "menu_output.txt", "FAILED: crop") &&
+           file_contains(OUT "menu_output.txt", "Undone: threshold 60"),
+           "exit=%d, saved=%s, identical=%d", rc, got ? "yes" : "no", image_equal(got, expected));
+    image_free(got);
+
+    /* the exported history replays to the same image */
+    {
+        Session r;
+        ScriptContext ctx;
+        int ok;
+        session_init(&r);
+        script_context_init(&ctx);
+        ctx.verbose = 0;
+        ok = script_run_file(&r, OUT "e2e_history.txt", &ctx, err, sizeof err);
+        record("end-to-end", "History exported from the menu replays to the saved image", "e2e_history.txt",
+               "script runs; image identical", ok && image_equal(r.current, expected),
+               ok ? "identical=%d" : "%s", ok ? image_equal(r.current, expected) : 0, err);
+        session_free(&r);
+    }
+
+    /* input ends in the middle of a dialog: the program must exit cleanly */
+    write_text(OUT "menu_input_eof.txt", "1\n" OUT "unfamiliar.pgm\n6\n");
+    snprintf(cmd, sizeof cmd, "\"%s\" < " OUT "menu_input_eof.txt > " OUT "menu_output_eof.txt 2>&1", g_imgproc);
+    rc = system(cmd);
+    record("end-to-end", "Input ends in the middle of a menu dialog (EOF)", "load, open filter menu, then EOF",
+           "program exits cleanly with code 0, no endless loop", rc == 0, "exit=%d", rc);
+
+    image_free(expected);
+    image_free(src);
+}
+
+/* ------------------------------------------------------------------ */
 
 static void write_markdown(const char *path, int passed)
 {
@@ -821,9 +1119,18 @@ int main(int argc, char **argv)
 {
     int i, passed = 0;
     const char *md = NULL;
+    memcheck_begin("test_runner");
+#ifdef _WIN32
+    /* cmd.exe only finds a program in a non-ASCII folder with an explicit ".\" */
+    g_imgproc = ".\\imgproc.exe";
+#else
+    g_imgproc = "./imgproc";
+#endif
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--md") == 0 && i + 1 < argc) {
             md = argv[++i];
+        } else if (strcmp(argv[i], "--imgproc") == 0 && i + 1 < argc) {
+            g_imgproc = argv[++i];
         }
     }
     if (!util_file_exists(DATA "valid_comments.pgm")) {
@@ -840,6 +1147,8 @@ int main(int argc, char **argv)
     test_lbp();
     test_noise_metrics();
     test_session();
+    test_robustness();
+    test_end_to_end();
     for (i = 0; i < g_count; i++) {
         passed += g_results[i].pass;
     }

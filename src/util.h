@@ -32,7 +32,8 @@ int util_tokenize(char *line, char **tokens, int maxtok);
 int util_parse_int(const char *s, long *out);
 int util_parse_double(const char *s, double *out);
 
-/* Create a directory (no error if it already exists). 1 on success. */
+/* Create a directory and any missing parent directories (like
+ * "mkdir -p"); no error if it already exists. 1 on success. */
 int util_mkdir(const char *path);
 
 /* Join directory and file name into out. */

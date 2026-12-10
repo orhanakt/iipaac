@@ -210,6 +210,64 @@ static int as_int(double v)
     return (int)(v < 0 ? v - 0.5 : v + 0.5);
 }
 
+void op_describe(const Op *op, char *buf, size_t n)
+{
+    const double *p = op->p;
+    int k = as_int(p[0]);
+    switch (op->type) {
+    case OP_ENLARGE: snprintf(buf, n, "enlargement x%d (nearest neighbour)", k); break;
+    case OP_REDUCE: snprintf(buf, n, "reduction /%d (block average)", k); break;
+    case OP_RESIZE: snprintf(buf, n, "bilinear resize to %dx%d", k, as_int(p[1])); break;
+    case OP_ROTATE: snprintf(buf, n, "rotation by %d degrees", k); break;
+    case OP_ROTATE_ANY: snprintf(buf, n, "rotation by %.4g degrees (bilinear)", p[0]); break;
+    case OP_FLIP: snprintf(buf, n, "%s flip", p[0] != 0.0 ? "horizontal" : "vertical"); break;
+    case OP_CROP:
+        snprintf(buf, n, "crop %dx%d at (%d,%d)", as_int(p[2]), as_int(p[3]), k, as_int(p[1]));
+        break;
+    case OP_NEGATIVE: snprintf(buf, n, "negative"); break;
+    case OP_BRIGHTNESS: snprintf(buf, n, "brightness %+d", k); break;
+    case OP_CONTRAST:
+        if (op->nparams == 2) {
+            snprintf(buf, n, "contrast stretching (%.4g%%..%.4g%%)", p[0], p[1]);
+        } else {
+            snprintf(buf, n, "contrast stretching");
+        }
+        break;
+    case OP_GAMMA: snprintf(buf, n, "gamma correction %.4g", p[0]); break;
+    case OP_THRESHOLD: snprintf(buf, n, "threshold %d", k); break;
+    case OP_OTSU: snprintf(buf, n, "Otsu threshold"); break;
+    case OP_ADAPTIVE: snprintf(buf, n, "adaptive threshold, %dx%d, C = %d", k, k, as_int(p[1])); break;
+    case OP_EQUALIZE: snprintf(buf, n, "histogram equalization"); break;
+    case OP_NORMALIZE: snprintf(buf, n, "normalisation to 0..255"); break;
+    case OP_MEAN: snprintf(buf, n, "mean filter, %dx%d", k, k); break;
+    case OP_GAUSSIAN: snprintf(buf, n, "Gaussian filter, %dx%d, sigma %.4g", k, k, p[1]); break;
+    case OP_MEDIAN: snprintf(buf, n, "median filter, %dx%d", k, k); break;
+    case OP_ERODE: snprintf(buf, n, "erosion, %dx%d", k, k); break;
+    case OP_DILATE: snprintf(buf, n, "dilation, %dx%d", k, k); break;
+    case OP_UNSHARP:
+        snprintf(buf, n, "unsharp masking, %dx%d, sigma %.4g, amount %.4g", k, k, p[1], p[2]);
+        break;
+    case OP_SOBEL:
+    case OP_PREWITT:
+        if (op->nparams > 0) {
+            snprintf(buf, n, "%s, binary at %.4g", op->type == OP_SOBEL ? "Sobel" : "Prewitt", p[0]);
+        } else {
+            snprintf(buf, n, "%s", op->type == OP_SOBEL ? "Sobel" : "Prewitt");
+        }
+        break;
+    case OP_CANNY: snprintf(buf, n, "Canny (sigma %.4g, low %.4g, high %.4g)", p[0], p[1], p[2]); break;
+    case OP_LBP:
+        snprintf(buf, n, "%s", op->nparams == 0 || k == LBP_BASIC ? "LBP image"
+                               : (k == LBP_RI ? "rotation-invariant LBP image" : "uniform LBP image"));
+        break;
+    case OP_SALTPEPPER:
+        snprintf(buf, n, "salt-and-pepper noise %.4g%% (seed %d)", p[0] * 100.0, as_int(p[1]));
+        break;
+    case OP_GNOISE: snprintf(buf, n, "Gaussian noise, sigma %.4g (seed %d)", p[0], as_int(p[1])); break;
+    default: op_format(op, buf, n); break;
+    }
+}
+
 int op_expected_size(const Op *op, const Image *src, int *w, int *h)
 {
     const double *p = op->p;

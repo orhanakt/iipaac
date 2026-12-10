@@ -2,6 +2,7 @@
  * ui.c - Interactive menus.
  */
 #include "ui.h"
+#include "input.h"
 #include "edge.h"
 #include "experiment.h"
 #include "filter.h"
@@ -19,129 +20,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int g_eof = 0;   /* set once standard input is exhausted */
-
-/* ---------------------------------------------------------------------- */
-/* Input helpers                                                           */
-/* ---------------------------------------------------------------------- */
-
-int ui_read_line(const char *prompt, char *buf, size_t n)
-{
-    size_t len;
-    if (g_eof) {
-        return 0;
-    }
-    if (prompt != NULL) {
-        printf("%s", prompt);
-        fflush(stdout);
-    }
-    if (fgets(buf, (int)n, stdin) == NULL) {
-        g_eof = 1;
-        buf[0] = '\0';
-        printf("\n");
-        return 0;
-    }
-    len = strlen(buf);
-    if (len > 0 && buf[len - 1] != '\n' && !feof(stdin)) {
-        /* line longer than the buffer: discard the rest */
-        int c;
-        while ((c = getchar()) != '\n' && c != EOF) {
-        }
-    }
-    util_trim(buf);
-    return 1;
-}
-
-int ui_read_int(const char *prompt, long min, long max, long *out)
-{
-    char buf[128];
-    long v;
-    for (;;) {
-        if (!ui_read_line(prompt, buf, sizeof buf)) {
-            return 0;
-        }
-        if (util_parse_int(buf, &v) && v >= min && v <= max) {
-            *out = v;
-            return 1;
-        }
-        printf("  Invalid input: please enter a whole number between %ld and %ld.\n", min, max);
-    }
-}
-
-int ui_read_int_default(const char *prompt, long min, long max, long def, long *out)
-{
-    char buf[128];
-    long v;
-    for (;;) {
-        if (!ui_read_line(prompt, buf, sizeof buf)) {
-            return 0;
-        }
-        if (buf[0] == '\0') {
-            *out = def;
-            return 1;
-        }
-        if (util_parse_int(buf, &v) && v >= min && v <= max) {
-            *out = v;
-            return 1;
-        }
-        printf("  Invalid input: enter a whole number between %ld and %ld (Enter = %ld).\n",
-               min, max, def);
-    }
-}
-
-int ui_read_double(const char *prompt, double min, double max, double *out)
-{
-    char buf[128];
-    double v;
-    for (;;) {
-        if (!ui_read_line(prompt, buf, sizeof buf)) {
-            return 0;
-        }
-        if (util_parse_double(buf, &v) && v >= min && v <= max) {
-            *out = v;
-            return 1;
-        }
-        printf("  Invalid input: please enter a number between %g and %g.\n", min, max);
-    }
-}
-
-int ui_read_double_default(const char *prompt, double min, double max, double def, double *out)
-{
-    char buf[128];
-    double v;
-    for (;;) {
-        if (!ui_read_line(prompt, buf, sizeof buf)) {
-            return 0;
-        }
-        if (buf[0] == '\0') {
-            *out = def;
-            return 1;
-        }
-        if (util_parse_double(buf, &v) && v >= min && v <= max) {
-            *out = v;
-            return 1;
-        }
-        printf("  Invalid input: enter a number between %g and %g (Enter = %g).\n", min, max, def);
-    }
-}
-
-int ui_confirm(const char *prompt)
-{
-    char buf[32];
-    for (;;) {
-        if (!ui_read_line(prompt, buf, sizeof buf)) {
-            return 0;
-        }
-        if (util_streq_nocase(buf, "y") || util_streq_nocase(buf, "yes")) return 1;
-        if (util_streq_nocase(buf, "n") || util_streq_nocase(buf, "no")) return 0;
-        printf("  Please answer y or n.\n");
-    }
-}
+static void print_stats_block(const char *title, const Image *img);
 
 static void pause_enter(void)
 {
     char buf[8];
-    ui_read_line("  (press Enter to continue)", buf, sizeof buf);
+    input_line("  (press Enter to continue)", buf, sizeof buf);
 }
 
 /* ---------------------------------------------------------------------- */
@@ -188,6 +72,26 @@ static void apply_op(Session *s, const Op *op)
     }
 }
 
+/* 1 if `path` may be written: it does not exist yet, or the user agreed to
+ * replace it (so that e.g. the original input image is never overwritten by
+ * accident). */
+static int confirm_overwrite(const char *path)
+{
+    char question[PATH_LEN + 64];
+    if (!util_file_exists(path)) {
+        return 1;
+    }
+    if (snprintf(question, sizeof question, "  '%s' already exists. Overwrite it? (y/n): ", path) >=
+        (int)sizeof question) {
+        snprintf(question, sizeof question, "  The file already exists. Overwrite it? (y/n): ");
+    }
+    if (input_confirm(question)) {
+        return 1;
+    }
+    printf("  Not written; the existing file was kept.\n");
+    return 0;
+}
+
 static int save_dialog(Session *s)
 {
     char path[PATH_LEN], err[ERR_LEN];
@@ -195,12 +99,15 @@ static int save_dialog(Session *s)
     if (!require_image(s)) {
         return 0;
     }
-    if (!ui_read_line("  Output file name (e.g. result.pgm, empty = cancel): ", path, sizeof path) ||
+    if (!input_line("  Output file name (e.g. result.pgm, empty = cancel): ", path, sizeof path) ||
         path[0] == '\0') {
         printf("  Save cancelled.\n");
         return 0;
     }
-    if (!ui_read_int_default("  Format: 1 = P2 ASCII (default), 2 = P5 binary, 3 = BMP export: ",
+    if (!confirm_overwrite(path)) {
+        return 0;
+    }
+    if (!input_int_default("  Format: 1 = P2 ASCII (default), 2 = P5 binary, 3 = BMP export: ",
                              1, 3, 1, &fmt)) {
         return 0;
     }
@@ -231,7 +138,7 @@ static int confirm_discard(Session *s)
         return 1;
     }
     for (;;) {
-        if (!ui_read_line("  The current image has UNSAVED changes. [s]ave, [d]iscard, [c]ancel? ",
+        if (!input_line("  The current image has UNSAVED changes. [s]ave, [d]iscard, [c]ancel? ",
                           buf, sizeof buf)) {
             return 1;   /* input ended: nothing more can be asked */
         }
@@ -254,7 +161,7 @@ static void load_dialog(Session *s)
         printf("  Load cancelled; current image kept.\n");
         return;
     }
-    if (!ui_read_line("  PGM file to load (e.g. data/edges.pgm, empty = cancel): ", path, sizeof path) ||
+    if (!input_line("  PGM file to load (e.g. data/edges.pgm, empty = cancel): ", path, sizeof path) ||
         path[0] == '\0') {
         printf("  Load cancelled.\n");
         return;
@@ -266,6 +173,7 @@ static void load_dialog(Session *s)
     if (session_load(s, path, err, sizeof err)) {
         printf("  Loaded %s: %dx%d, maxval %d, format %s.\n", path, s->current->width,
                s->current->height, s->current->maxval, s->format == PGM_FORMAT_P5 ? "P5" : "P2");
+        print_stats_block("Dimensions and basic statistics:", s->current);
         if (s->current->maxval < 255) {
             printf("  Note: maxval %d is preserved; operations keep values in 0..%d "
                    "(use 'normalize' to rescale to 0..255).\n", s->current->maxval, s->current->maxval);
@@ -303,8 +211,9 @@ static void info_menu(Session *s)
     histogram_compute(s->current, &h);
     printf("\n  Histogram of the current image (256 bins over 0..255):\n");
     viewer_histogram(&h, 64, 10);
-    if (ui_confirm("  Export the histogram to a CSV file? (y/n): ")) {
-        if (ui_read_line("  CSV file name (e.g. histogram.csv): ", path, sizeof path) && path[0] != '\0') {
+    if (input_confirm("  Export the histogram to a CSV file? (y/n): ")) {
+        if (input_line("  CSV file name (e.g. histogram.csv): ", path, sizeof path) && path[0] != '\0' &&
+            confirm_overwrite(path)) {
             if (histogram_save_csv(h.counts, path, "imgproc histogram (256 bins, normalised 0..255 range)",
                                    err, sizeof err)) {
                 history_log(&s->history, "histogram exported to %s", path);
@@ -335,24 +244,24 @@ static void geometry_menu(Session *s)
     printf("   7. Flip vertically (upside down)\n");
     printf("   8. Crop rectangle\n");
     printf("   0. Back\n");
-    if (!ui_read_int("  Choice: ", 0, 8, &choice) || choice == 0) return;
+    if (!input_int("  Choice: ", 0, 8, &choice) || choice == 0) return;
     switch (choice) {
     case 1:
-        if (!ui_read_int("  Enlargement factor (1..16): ", 1, 16, &a)) return;
+        if (!input_int("  Enlargement factor (1..16): ", 1, 16, &a)) return;
         { Op op = make_op(OP_ENLARGE, 1, (double)a, 0, 0, 0); apply_op(s, &op); }
         break;
     case 2:
         printf("  Policy: incomplete edge blocks are discarded (result = floor(w/d) x floor(h/d)).\n");
-        if (!ui_read_int("  Reduction divisor (1..image size): ", 1, 65535, &a)) return;
+        if (!input_int("  Reduction divisor (1..image size): ", 1, 65535, &a)) return;
         { Op op = make_op(OP_REDUCE, 1, (double)a, 0, 0, 0); apply_op(s, &op); }
         break;
     case 3:
-        if (!ui_read_int("  New width: ", 1, IMAGE_MAX_DIM, &a) ||
-            !ui_read_int("  New height: ", 1, IMAGE_MAX_DIM, &b)) return;
+        if (!input_int("  New width: ", 1, IMAGE_MAX_DIM, &a) ||
+            !input_int("  New height: ", 1, IMAGE_MAX_DIM, &b)) return;
         { Op op = make_op(OP_RESIZE, 2, (double)a, (double)b, 0, 0); apply_op(s, &op); }
         break;
     case 4:
-        if (!ui_read_int("  Angle (90, 180 or 270): ", 90, 270, &a)) return;
+        if (!input_int("  Angle (90, 180 or 270): ", 90, 270, &a)) return;
         if (a != 90 && a != 180 && a != 270) {
             printf("  Invalid angle: only 90, 180 or 270 are allowed. Image unchanged.\n");
             return;
@@ -360,9 +269,9 @@ static void geometry_menu(Session *s)
         { Op op = make_op(OP_ROTATE, 1, (double)a, 0, 0, 0); apply_op(s, &op); }
         break;
     case 5:
-        if (!ui_read_double("  Angle in degrees (clockwise, -360..360): ", -360, 360, &angle) ||
-            !ui_read_int_default("  Expand canvas to fit? 1 = yes (default), 0 = no: ", 0, 1, 1, &a) ||
-            !ui_read_int_default("  Fill value for uncovered pixels (Enter = 0): ", 0, s->current->maxval, 0, &b)) return;
+        if (!input_double("  Angle in degrees (clockwise, -360..360): ", -360, 360, &angle) ||
+            !input_int_default("  Expand canvas to fit? 1 = yes (default), 0 = no: ", 0, 1, 1, &a) ||
+            !input_int_default("  Fill value for uncovered pixels (Enter = 0): ", 0, s->current->maxval, 0, &b)) return;
         { Op op = make_op(OP_ROTATE_ANY, 3, angle, (double)a, (double)b, 0); apply_op(s, &op); }
         break;
     case 6:
@@ -372,10 +281,10 @@ static void geometry_menu(Session *s)
     case 8:
         printf("  Image is %dx%d. Coordinates start at (0,0) in the top-left corner.\n",
                s->current->width, s->current->height);
-        if (!ui_read_int("  X (left column): ", -100000, 100000, &a) ||
-            !ui_read_int("  Y (top row): ", -100000, 100000, &b) ||
-            !ui_read_int("  Width: ", -100000, 100000, &c) ||
-            !ui_read_int("  Height: ", -100000, 100000, &d)) return;
+        if (!input_int("  X (left column): ", -100000, 100000, &a) ||
+            !input_int("  Y (top row): ", -100000, 100000, &b) ||
+            !input_int("  Width: ", -100000, 100000, &c) ||
+            !input_int("  Height: ", -100000, 100000, &d)) return;
         { Op op = make_op(OP_CROP, 4, (double)a, (double)b, (double)c, (double)d); apply_op(s, &op); }
         break;
     default:
@@ -403,22 +312,22 @@ static void intensity_menu(Session *s)
     printf("  10. Normalize range to 0..255                       [ext]\n");
     printf("  11. Show histogram / export CSV\n");
     printf("   0. Back\n");
-    if (!ui_read_int("  Choice: ", 0, 11, &choice) || choice == 0) return;
+    if (!input_int("  Choice: ", 0, 11, &choice) || choice == 0) return;
     switch (choice) {
     case 1: { Op op = make_op(OP_NEGATIVE, 0, 0, 0, 0, 0); apply_op(s, &op); } break;
     case 2:
-        if (!ui_read_int("  Offset (-255..255): ", -255, 255, &a)) return;
+        if (!input_int("  Offset (-255..255): ", -255, 255, &a)) return;
         { Op op = make_op(OP_BRIGHTNESS, 1, (double)a, 0, 0, 0); apply_op(s, &op); }
         break;
     case 3: { Op op = make_op(OP_CONTRAST, 0, 0, 0, 0, 0); apply_op(s, &op); } break;
     case 4:
-        if (!ui_read_double_default("  Low percentile (Enter = 1): ", 0, 49.99, 1.0, &x) ||
-            !ui_read_double_default("  High percentile (Enter = 99): ", 50, 100, 99.0, &y)) return;
+        if (!input_double_default("  Low percentile (Enter = 1): ", 0, 49.99, 1.0, &x) ||
+            !input_double_default("  High percentile (Enter = 99): ", 50, 100, 99.0, &y)) return;
         { Op op = make_op(OP_CONTRAST, 2, x, y, 0, 0); apply_op(s, &op); }
         break;
     case 5:
         printf("  (Otsu would suggest T = %d for this image.)\n", intensity_otsu_value(s->current));
-        if (!ui_read_int("  Threshold T: ", 0, M, &a)) return;
+        if (!input_int("  Threshold T: ", 0, M, &a)) return;
         { Op op = make_op(OP_THRESHOLD, 1, (double)a, 0, 0, 0); apply_op(s, &op); }
         break;
     case 6:
@@ -426,13 +335,13 @@ static void intensity_menu(Session *s)
         { Op op = make_op(OP_OTSU, 0, 0, 0, 0, 0); apply_op(s, &op); }
         break;
     case 7:
-        if (!ui_read_int_default("  Window size K (odd 3..51, Enter = 15): ", 3, 51, 15, &a) ||
-            !ui_read_int_default("  Constant C (Enter = 5): ", -255, 255, 5, &b)) return;
+        if (!input_int_default("  Window size K (odd 3..51, Enter = 15): ", 3, 51, 15, &a) ||
+            !input_int_default("  Constant C (Enter = 5): ", -255, 255, 5, &b)) return;
         { Op op = make_op(OP_ADAPTIVE, 2, (double)a, (double)b, 0, 0); apply_op(s, &op); }
         break;
     case 8: { Op op = make_op(OP_EQUALIZE, 0, 0, 0, 0, 0); apply_op(s, &op); } break;
     case 9:
-        if (!ui_read_double("  Gamma (0.05..10; <1 brightens, >1 darkens): ", 0.05, 10.0, &x)) return;
+        if (!input_double("  Gamma (0.05..10; <1 brightens, >1 darkens): ", 0.05, 10.0, &x)) return;
         { Op op = make_op(OP_GAMMA, 1, x, 0, 0, 0); apply_op(s, &op); }
         break;
     case 10: { Op op = make_op(OP_NORMALIZE, 0, 0, 0, 0, 0); apply_op(s, &op); } break;
@@ -454,9 +363,9 @@ static void filter_menu(Session *s)
     printf("   5. Dilation (maximum filter)      [ext]\n");
     printf("   6. Unsharp-mask sharpening        [ext]\n");
     printf("   0. Back\n");
-    if (!ui_read_int("  Choice: ", 0, 6, &choice) || choice == 0) return;
+    if (!input_int("  Choice: ", 0, 6, &choice) || choice == 0) return;
     for (;;) {
-        if (!ui_read_int_default("  Neighbourhood size K (3, 5, ... 15; Enter = 3): ", 3, 15, 3, &k)) return;
+        if (!input_int_default("  Neighbourhood size K (3, 5, ... 15; Enter = 3): ", 3, 15, 3, &k)) return;
         if (k % 2 == 1) break;
         printf("  The size must be odd (3, 5, 7, ...).\n");
     }
@@ -469,7 +378,7 @@ static void filter_menu(Session *s)
     case 2: {
         double kernel[FILTER_MAX_K * FILTER_MAX_K], sum = 0.0;
         int i, j;
-        if (!ui_read_double("  Standard deviation sigma (> 0, e.g. 1.0): ", 0.01, 100.0, &sigma)) return;
+        if (!input_double("  Standard deviation sigma (> 0, e.g. 1.0): ", 0.01, 100.0, &sigma)) return;
         if (filter_gaussian_kernel((int)k, sigma, kernel)) {
             printf("  Normalised kernel:\n");
             for (j = 0; j < k; j++) {
@@ -489,8 +398,8 @@ static void filter_menu(Session *s)
     case 4: { Op op = make_op(OP_ERODE, 1, (double)k, 0, 0, 0); apply_op(s, &op); } break;
     case 5: { Op op = make_op(OP_DILATE, 1, (double)k, 0, 0, 0); apply_op(s, &op); } break;
     case 6:
-        if (!ui_read_double_default("  Sigma (Enter = 1.0): ", 0.01, 100.0, 1.0, &sigma) ||
-            !ui_read_double_default("  Amount (Enter = 1.0): ", 0.01, 10.0, 1.0, &amount)) return;
+        if (!input_double_default("  Sigma (Enter = 1.0): ", 0.01, 100.0, 1.0, &sigma) ||
+            !input_double_default("  Amount (Enter = 1.0): ", 0.01, 10.0, 1.0, &amount)) return;
         { Op op = make_op(OP_UNSHARP, 3, (double)k, sigma, amount, 0); apply_op(s, &op); }
         break;
     default: break;
@@ -509,13 +418,13 @@ static void edge_menu(Session *s)
     printf("   3. Canny (smoothing, gradient, NMS, double threshold, hysteresis)\n");
     printf("   4. Canny and save all intermediate stages\n");
     printf("   0. Back\n");
-    if (!ui_read_int("  Choice: ", 0, 4, &choice) || choice == 0) return;
+    if (!input_int("  Choice: ", 0, 4, &choice) || choice == 0) return;
     if (choice == 1 || choice == 2) {
         OpType type = choice == 1 ? OP_SOBEL : OP_PREWITT;
-        if (!ui_read_int_default("  Output: 1 = grayscale edge strength (default), 2 = binary edge map: ",
+        if (!input_int_default("  Output: 1 = grayscale edge strength (default), 2 = binary edge map: ",
                                  1, 2, 1, &binary)) return;
         if (binary == 2) {
-            if (!ui_read_double("  Threshold on magnitude (0..1000, e.g. 40): ", 0, 1000, &t)) return;
+            if (!input_double("  Threshold on magnitude (0..1000, e.g. 40): ", 0, 1000, &t)) return;
             { Op op = make_op(type, 1, t, 0, 0, 0); apply_op(s, &op); }
         } else {
             Op op = make_op(type, 0, 0, 0, 0, 0);
@@ -523,16 +432,16 @@ static void edge_menu(Session *s)
         }
         return;
     }
-    if (!ui_read_double_default("  Gaussian sigma (Enter = 1.4): ", 0.1, 10.0, 1.4, &sigma)) return;
+    if (!input_double_default("  Gaussian sigma (Enter = 1.4): ", 0.1, 10.0, 1.4, &sigma)) return;
     for (;;) {
-        if (!ui_read_double_default("  Low threshold (Enter = 10): ", 0, 1000, 10, &low) ||
-            !ui_read_double_default("  High threshold (Enter = 25): ", 0, 1000, 25, &high)) return;
+        if (!input_double_default("  Low threshold (Enter = 10): ", 0, 1000, 10, &low) ||
+            !input_double_default("  High threshold (Enter = 25): ", 0, 1000, 25, &high)) return;
         if (low < high) break;
         printf("  The low threshold must be below the high threshold. Please try again.\n");
     }
     if (choice == 4) {
         char cmd[LINE_LEN], err[ERR_LEN];
-        if (!ui_read_line("  Prefix for stage files (e.g. out/canny): ", prefix, sizeof prefix) ||
+        if (!input_line("  Prefix for stage files (e.g. out/canny): ", prefix, sizeof prefix) ||
             prefix[0] == '\0') return;
         if (snprintf(cmd, sizeof cmd, "canny_stages %g %g %g \"%s\"", sigma, low, high, prefix) >=
             (int)sizeof cmd) {
@@ -550,7 +459,7 @@ static void edge_menu(Session *s)
 static int ask_lbp_mode(LbpMode *mode)
 {
     long m;
-    if (!ui_read_int_default("  LBP variant: 1 = basic (default), 2 = rotation-invariant, 3 = uniform riu2: ",
+    if (!input_int_default("  LBP variant: 1 = basic (default), 2 = rotation-invariant, 3 = uniform riu2: ",
                              1, 3, 1, &m)) return 0;
     *mode = m == 2 ? LBP_RI : (m == 3 ? LBP_UNIFORM : LBP_BASIC);
     return 1;
@@ -571,7 +480,7 @@ static void lbp_menu(Session *s)
     printf("   3. Compare texture with another image (LBP histogram distance)\n");
     printf("   4. Compare texture with the ORIGINAL image\n");
     printf("   0. Back\n");
-    if (!ui_read_int("  Choice: ", 0, 4, &choice) || choice == 0) return;
+    if (!input_int("  Choice: ", 0, 4, &choice) || choice == 0) return;
     if (!ask_lbp_mode(&mode)) return;
     if (choice == 1) {
         Op op = make_op(OP_LBP, 1, (double)mode, 0, 0, 0);
@@ -580,7 +489,8 @@ static void lbp_menu(Session *s)
     }
     if (choice == 2) {
         size_t used;
-        if (!ui_read_line("  CSV file name: ", path, sizeof path) || path[0] == '\0') return;
+        if (!input_line("  CSV file name: ", path, sizeof path) || path[0] == '\0') return;
+        if (!confirm_overwrite(path)) return;
         used = lbp_histogram(s->current, mode, h1, err, sizeof err);
         if (used == 0 || !normhist_save_csv(h1, path, "normalised LBP histogram (border pixels excluded)",
                                             err, sizeof err)) {
@@ -595,7 +505,7 @@ static void lbp_menu(Session *s)
         Image *other = NULL;
         const Image *ref;
         if (choice == 3) {
-            if (!ui_read_line("  Other PGM file: ", path, sizeof path) || path[0] == '\0') return;
+            if (!input_line("  Other PGM file: ", path, sizeof path) || path[0] == '\0') return;
             other = pgm_load(path, NULL, err, sizeof err);
             if (other == NULL) {
                 printf("  Error: %s\n", err);
@@ -652,16 +562,16 @@ static void noise_menu(Session *s)
     printf("   4. Quality metrics: current vs a reference file\n");
     printf("   5. Save difference image |current - original|  [ext]\n");
     printf("   0. Back\n");
-    if (!ui_read_int("  Choice: ", 0, 5, &choice) || choice == 0) return;
+    if (!input_int("  Choice: ", 0, 5, &choice) || choice == 0) return;
     switch (choice) {
     case 1:
-        if (!ui_read_double("  Noise density (0..1, e.g. 0.05 = 5%): ", 0.0, 1.0, &density) ||
-            !ui_read_int_default("  Random seed (Enter = 1): ", 0, 1000000, 1, &seed)) return;
+        if (!input_double("  Noise density (0..1, e.g. 0.05 = 5%): ", 0.0, 1.0, &density) ||
+            !input_int_default("  Random seed (Enter = 1): ", 0, 1000000, 1, &seed)) return;
         { Op op = make_op(OP_SALTPEPPER, 2, density, (double)seed, 0, 0); apply_op(s, &op); }
         break;
     case 2:
-        if (!ui_read_double("  Noise standard deviation (0..255): ", 0.0, 255.0, &sigma) ||
-            !ui_read_int_default("  Random seed (Enter = 1): ", 0, 1000000, 1, &seed)) return;
+        if (!input_double("  Noise standard deviation (0..255): ", 0.0, 255.0, &sigma) ||
+            !input_int_default("  Random seed (Enter = 1): ", 0, 1000000, 1, &seed)) return;
         { Op op = make_op(OP_GNOISE, 2, sigma, (double)seed, 0, 0); apply_op(s, &op); }
         break;
     case 3:
@@ -669,7 +579,7 @@ static void noise_menu(Session *s)
         break;
     case 4: {
         Image *ref;
-        if (!ui_read_line("  Reference PGM file: ", path, sizeof path) || path[0] == '\0') return;
+        if (!input_line("  Reference PGM file: ", path, sizeof path) || path[0] == '\0') return;
         ref = pgm_load(path, NULL, err, sizeof err);
         if (ref == NULL) {
             printf("  Error: %s\n", err);
@@ -681,8 +591,9 @@ static void noise_menu(Session *s)
     }
     case 5: {
         Image *d;
-        if (!ui_read_line("  Output file (PGM): ", path, sizeof path) || path[0] == '\0') return;
-        if (!ui_read_int_default("  Amplification factor (1..100, Enter = 4): ", 1, 100, 4, &amp)) return;
+        if (!input_line("  Output file (PGM): ", path, sizeof path) || path[0] == '\0') return;
+        if (!confirm_overwrite(path)) return;
+        if (!input_int_default("  Amplification factor (1..100, Enter = 4): ", 1, 100, 4, &amp)) return;
         d = intensity_abs_diff(s->original, s->current, (int)amp, err, sizeof err);
         if (d == NULL || !pgm_save(d, path, PGM_FORMAT_P2, err, sizeof err)) {
             printf("  Error: %s\n", err);
@@ -703,8 +614,9 @@ static void history_menu(Session *s)
     if (!require_image(s)) return;
     printf("\n");
     viewer_history(&s->history);
-    if (ui_confirm("\n  Export the history to a text file (replayable script)? (y/n): ")) {
-        if (ui_read_line("  File name (e.g. history.txt): ", path, sizeof path) && path[0] != '\0') {
+    if (input_confirm("\n  Export the history to a text file (replayable script)? (y/n): ")) {
+        if (input_line("  File name (e.g. history.txt): ", path, sizeof path) && path[0] != '\0' &&
+            confirm_overwrite(path)) {
             if (history_export(&s->history, path, s->dirty ? NULL : s->last_saved, err, sizeof err)) {
                 printf("  History written to %s (replay with: imgproc --script %s)\n", path, path);
             } else {
@@ -725,7 +637,7 @@ static void compare_menu(Session *s)
     } else {
         printf("  (sizes differ, so pixel-wise metrics are not defined)\n");
     }
-    if (viewer_window_available() && ui_confirm("  Show both images side by side in a window? (y/n): ")) {
+    if (viewer_window_available() && input_confirm("  Show both images side by side in a window? (y/n): ")) {
         printf("  Close the window (or press Esc) to return.\n");
         viewer_window(s->original, "Original", s->current, "Current", "imgproc - original vs current");
     }
@@ -743,9 +655,9 @@ static void view_menu(Session *s)
         printf("   4. Graphical window: original vs current    [ext]\n");
     }
     printf("   0. Back\n");
-    if (!ui_read_int("  Choice: ", 0, viewer_window_available() ? 4 : 2, &choice) || choice == 0) return;
+    if (!input_int("  Choice: ", 0, viewer_window_available() ? 4 : 2, &choice) || choice == 0) return;
     if (choice <= 2) {
-        if (!ui_read_int_default("  Width in characters (16..200, Enter = 72): ", 16, 200, 72, &cols)) return;
+        if (!input_int_default("  Width in characters (16..200, Enter = 72): ", 16, 200, 72, &cols)) return;
         viewer_ascii(choice == 1 ? s->current : s->original, (int)cols);
         return;
     }
@@ -765,7 +677,7 @@ static void command_prompt(Session *s)
     printf("\n  Command prompt. Type operations like 'median 3', 'canny 1.4 15 40',\n"
            "  'run FILE' to execute a script, 'help' for all commands, empty line to return.\n");
     for (;;) {
-        if (!ui_read_line("imgproc> ", line, sizeof line) || line[0] == '\0') {
+        if (!input_line("imgproc> ", line, sizeof line) || line[0] == '\0') {
             return;
         }
         if (strncmp(line, "run ", 4) == 0) {
@@ -805,8 +717,8 @@ static void experiment_menu(void)
     printf("   2. Noise-removal experiment on images of your choice\n");
     printf("   3. Canny threshold study (data/scene.pgm or another image)\n");
     printf("   0. Back\n");
-    if (!ui_read_int("  Choice: ", 0, 3, &choice) || choice == 0) return;
-    if (!ui_read_line("  Output directory (Enter = results): ", outdir, sizeof outdir)) return;
+    if (!input_int("  Choice: ", 0, 3, &choice) || choice == 0) return;
+    if (!input_line("  Output directory (Enter = results): ", outdir, sizeof outdir)) return;
     if (outdir[0] == '\0') snprintf(outdir, sizeof outdir, "results");
     experiment_default_config(&cfg);
     if (choice == 1 || choice == 2) {
@@ -827,7 +739,7 @@ static void experiment_menu(void)
             }
             for (i = 0; i < 3; i++) list[n++] = defaults[i];
         } else {
-            if (!ui_read_line("  Image files separated by spaces (use quotes for paths with spaces):\n  > ",
+            if (!input_line("  Image files separated by spaces (use quotes for paths with spaces):\n  > ",
                               line, sizeof line)) return;
             n = script_tokenize(line, tokens, 16);
             {
@@ -839,8 +751,8 @@ static void experiment_menu(void)
                 return;
             }
         }
-        if (!ui_read_int_default("  Noise seeds per condition (1..100, Enter = 10): ", 1, 100, 10, &seeds)) return;
-        if (!ui_read_int_default("  Timing repetitions per measurement (1..50, Enter = 3): ", 1, 50, 3, &reps)) return;
+        if (!input_int_default("  Noise seeds per condition (1..100, Enter = 10): ", 1, 100, 10, &seeds)) return;
+        if (!input_int_default("  Timing repetitions per measurement (1..50, Enter = 3): ", 1, 50, 3, &reps)) return;
         cfg.nseeds = (int)seeds;
         cfg.repetitions = (int)reps;
         if (!experiment_run(&cfg, outdir, list, n, err, sizeof err)) {
@@ -848,7 +760,7 @@ static void experiment_menu(void)
         }
     } else {
         char img[PATH_LEN];
-        if (!ui_read_line("  Image (Enter = data/scene.pgm): ", img, sizeof img)) return;
+        if (!input_line("  Image (Enter = data/scene.pgm): ", img, sizeof img)) return;
         if (img[0] == '\0') snprintf(img, sizeof img, "data/scene.pgm");
         if (!experiment_canny(img, outdir, err, sizeof err)) {
             printf("  Canny study failed: %s\n", err);
@@ -861,10 +773,10 @@ static void batch_menu(void)
     char script[PATH_LEN], outdir[PATH_LEN], line[LINE_LEN];
     char *files[32];
     int n;
-    if (!ui_read_line("  Operation script (e.g. scripts/batch_denoise.txt): ", script, sizeof script) ||
+    if (!input_line("  Operation script (e.g. scripts/batch_denoise.txt): ", script, sizeof script) ||
         script[0] == '\0') return;
-    if (!ui_read_line("  Output directory: ", outdir, sizeof outdir) || outdir[0] == '\0') return;
-    if (!ui_read_line("  Input images separated by spaces:\n  > ", line, sizeof line)) return;
+    if (!input_line("  Output directory: ", outdir, sizeof outdir) || outdir[0] == '\0') return;
+    if (!input_line("  Input images separated by spaces:\n  > ", line, sizeof line)) return;
     n = script_tokenize(line, files, 32);
     if (n == 0) {
         printf("  No input images given.\n");
@@ -916,13 +828,14 @@ int ui_run(const char *initial_file)
         if (session_load(&s, initial_file, err, sizeof err)) {
             printf("Loaded %s (%dx%d, maxval %d)\n", initial_file, s.current->width,
                    s.current->height, s.current->maxval);
+            print_stats_block("Dimensions and basic statistics:", s.current);
         } else {
             printf("Could not load %s: %s\n", initial_file, err);
         }
     }
     for (;;) {
         print_header(&s);
-        if (!ui_read_int("  Choice: ", 0, 20, &choice)) {
+        if (!input_int("  Choice: ", 0, 20, &choice)) {
             break;  /* end of input */
         }
         switch (choice) {
@@ -972,7 +885,7 @@ int ui_run(const char *initial_file)
             {
                 int n;
                 char dir[PATH_LEN];
-                if (!ui_read_line("  Directory (Enter = data): ", dir, sizeof dir)) break;
+                if (!input_line("  Directory (Enter = data): ", dir, sizeof dir)) break;
                 if (dir[0] == '\0') snprintf(dir, sizeof dir, "data");
                 n = samples_generate(dir, err, sizeof err);
                 printf("  %d sample image(s) written to %s/%s%s\n", n, dir, n < 8 ? " - error: " : "",
@@ -983,7 +896,7 @@ int ui_run(const char *initial_file)
         case 20: command_print_help(); pause_enter(); break;
         default: break;
         }
-        if (g_eof) {
+        if (input_eof()) {
             break;
         }
     }

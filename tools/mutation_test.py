@@ -89,6 +89,24 @@ MUTANTS = [
      "        return done == argc - 4 ? 0 : 1;", "        return 0;"),
     ("M25", "src/ops.c", "expected size of a reduction rounds up instead of down",
      "        *w = src->width / as_int(p[0]);", "        *w = (src->width + as_int(p[0]) - 1) / as_int(p[0]);"),
+    ("M26", "src/util.c", "output folders: missing parent folders are not created",
+     "        if ((buf[i] == '/' || buf[i] == '\\\\') && buf[i - 1] != '/'",
+     "        if (0 && (buf[i] == '/' || buf[i] == '\\\\') && buf[i - 1] != '/'"),
+    ("M27", "src/image_io.c", "P2 loader ignores values after the last pixel",
+     "        if (read_token(f, tok, sizeof tok, NULL) != 0) {", "        if (0) {"),
+    ("M28", "src/ui.c", "menu overwrites an existing file without asking",
+     "    if (!util_file_exists(path)) {\n        return 1;", "    if (1) {\n        return 1;"),
+    ("M29", "src/stats.c", "verdict 'supported' although the interval contains zero",
+     "    if (expect > 0 ? lo > 0.0 : hi < 0.0) {", "    if (expect > 0 ? hi > 0.0 : hi < 0.0) {"),
+    ("M30", "src/intensity.c", "gamma correction uses 1/gamma",
+     "pow(x, gamma) * src->maxval", "pow(x, 1.0 / gamma) * src->maxval"),
+    ("M31", "src/stats.c", "standard deviation divides by n instead of n - 1",
+     "    s.sd = s.n > 1 ? sqrt(sq / (s.n - 1)) : 0.0;", "    s.sd = s.n > 1 ? sqrt(sq / s.n) : 0.0;"),
+    ("M32", "src/ui.c", "statistics are not shown after loading",
+     "        print_stats_block(\"Dimensions and basic statistics:\", s->current);", ""),
+    ("M33", "src/history.c", "history export writes commands instead of readable descriptions",
+     "        history_describe_step(h->pipeline.items[i], step, sizeof step);\n        fprintf(f, \" -> %s\", step);",
+     "        (void)step;\n        fprintf(f, \" -> %s\", h->pipeline.items[i]);"),
 ]
 # Note: "PSNR returns 10*log10(MAX^2/0)" instead of the explicit infinity is
 # NOT a useful mutant: in IEEE arithmetic it also yields +infinity, so no test
@@ -96,8 +114,8 @@ MUTANTS = [
 
 MODULES = [
     "util", "image", "image_io", "transform", "intensity", "filter", "edge", "lbp", "noise",
-    "metrics", "history", "ops", "session", "script", "samples", "experiment", "viewer", "ui",
-    "memcheck",
+    "metrics", "history", "ops", "session", "script", "samples", "experiment", "viewer", "input",
+    "ui", "stats", "memcheck",
 ]
 
 

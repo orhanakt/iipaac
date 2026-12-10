@@ -16,6 +16,7 @@
 #include "image_io.h"
 #include "metrics.h"
 #include "noise.h"
+#include "stats.h"
 #include "util.h"
 
 #include <math.h>
@@ -39,10 +40,6 @@ typedef struct {
 
 typedef enum { M_MSE, M_PSNR, M_SSIM, M_EDGE, M_FLAT, M_TIME } MetricKind;
 
-typedef struct {
-    int n;
-    double mean, sd;
-} Stat;
 
 void experiment_default_config(ExperimentConfig *cfg)
 {
@@ -128,41 +125,6 @@ static double metric_of(const Measure *m, MetricKind kind)
     }
 }
 
-/* mean and sample standard deviation; values < 0 for edge/flat MSE mean
- * "not available" and are skipped */
-static Stat stat_of(const double *v, int n, int skip_negative)
-{
-    Stat s;
-    int i;
-    double sum = 0.0, sq = 0.0;
-    s.n = 0;
-    for (i = 0; i < n; i++) {
-        if (skip_negative && v[i] < 0.0) continue;
-        sum += v[i];
-        s.n++;
-    }
-    s.mean = s.n > 0 ? sum / s.n : -1.0;
-    for (i = 0; i < n; i++) {
-        if (skip_negative && v[i] < 0.0) continue;
-        sq += (v[i] - s.mean) * (v[i] - s.mean);
-    }
-    s.sd = s.n > 1 ? sqrt(sq / (s.n - 1)) : 0.0;
-    return s;
-}
-
-/* two-sided 95% Student-t critical values, df = 1..30 (normal beyond) */
-static double t_critical(int df)
-{
-    static const double t[30] = {
-        12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
-        2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
-        2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042
-    };
-    if (df < 1) return 0.0;
-    if (df <= 30) return t[df - 1];
-    return 1.96;
-}
-
 static void fmt_stat(Stat s, int decimals, char *buf, size_t n)
 {
     if (s.n == 0) {
@@ -205,7 +167,7 @@ static Stat collect(const Results *r, int im0, int im1, int di, int fi, int si,
             buf[n++] = metric_of(m, kind);
         }
     }
-    return stat_of(buf, n, kind == M_EDGE || kind == M_FLAT);
+    return stats_describe(buf, n, kind == M_EDGE || kind == M_FLAT);
 }
 
 /* Paired difference (config A minus config B) over all images and seeds. */
@@ -226,7 +188,7 @@ static Stat paired(const Results *r, int di, int fa, int sa, int fb, int sb,
             n++;
         }
     }
-    return stat_of(buf, n, 0);
+    return stats_describe(buf, n, 0);
 }
 
 /* ---------------------------------------------------------------------- */
@@ -478,22 +440,11 @@ static void md_table(FILE *md, const ExperimentConfig *cfg, const Results *r, in
 static void hypothesis_row(FILE *md, FILE *hc, const char *id, const char *label, double density,
                            Stat d, int wins, int decimals, int expect)
 {
-    double half = d.n > 1 ? t_critical(d.n - 1) * d.sd / sqrt((double)d.n) : 0.0;
-    double lo = d.mean - half, hi = d.mean + half;
+    double lo, hi;
     const char *verdict;
     /* expect: +1 = predicted positive, -1 = predicted negative, 0 = no prediction */
-    if (d.n == 0) {
-        verdict = "no data";
-    } else if (expect == 0) {
-        verdict = lo > 0.0 ? "no prediction (A > B)"
-                           : (hi < 0.0 ? "no prediction (A < B)" : "no prediction (no clear difference)");
-    } else if (expect > 0 ? lo > 0.0 : hi < 0.0) {
-        verdict = "supported";
-    } else if (expect > 0 ? hi < 0.0 : lo > 0.0) {
-        verdict = "contradicted";
-    } else {
-        verdict = "inconclusive";
-    }
+    stats_ci95(d, &lo, &hi);
+    verdict = stats_verdict(d.n, lo, hi, expect);
     fprintf(md, "| %s | %s | %.0f%% | %d | %+.*f ± %.*f | [%+.*f, %+.*f] | %d/%d | %s |\n", id, label,
             density * 100.0, d.n, decimals, d.mean, decimals, d.sd, decimals, lo, decimals, hi,
             wins, d.n, verdict);

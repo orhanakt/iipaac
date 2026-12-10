@@ -17,8 +17,8 @@ instructions see `README.md`; for practice tasks see `docs/LIVE_TASK_PRACTICE.md
                  └────────┬───────────────────────┬───────────────────────┬────────┘
    USER INTERACTION       │                       │                       │
                  ┌────────▼────────┐     ┌────────▼─────────┐    ┌────────▼────────┐
-                 │ ui.c   menus,   │     │ script.c command │    │ experiment.c    │
-                 │ validated input │────►│ language, batch  │    │ samples.c       │
+                 │ ui.c     menus  │     │ script.c command │    │ experiment.c    │
+                 │ input.c  input  │────►│ language, batch  │    │ stats.c samples │
                  │ viewer.c display│     └────────┬─────────┘    └────────┬────────┘
                  └────────┬────────┘              │                       │
    SESSION                │      ┌────────────────▼──────────┐            │
@@ -64,16 +64,18 @@ Rules the structure follows (all required by the specification):
 | Module | Uses |
 |---|---|
 | `image.c` | — |
-| `util.c`, `memcheck.c` | — |
+| `util.c`, `memcheck.c`, `stats.c` | — |
+| `input.c` | `util` |
 | `viewer.c` | `image`, `intensity` (histogram type), `history`, `ops` (operation table) |
-| `image_io.c`, `transform.c`, `lbp.c`, `noise.c`, `metrics.c`, `history.c`, `filter.c` | `util` |
+| `image_io.c`, `transform.c`, `lbp.c`, `noise.c`, `metrics.c`, `filter.c` | `util` |
+| `history.c` | `ops` (readable step descriptions), `util` |
 | `intensity.c`, `edge.c` | `filter`, `util` |
 | `ops.c` | `transform`, `intensity`, `filter`, `edge`, `lbp`, `noise`, `util` |
 | `session.c` | `ops`, `history`, `image_io`, `metrics`, `util` |
 | `script.c` | `session`, `image_io`, `intensity`, `edge`, `lbp`, `metrics`, `viewer`, `util` |
-| `experiment.c` | `filter`, `edge`, `noise`, `metrics`, `image_io`, `util` |
+| `experiment.c` | `filter`, `edge`, `noise`, `metrics`, `stats`, `image_io`, `util` |
 | `samples.c` | `noise`, `image_io`, `util` |
-| `ui.c` | everything it offers in its menus |
+| `ui.c` | `input` and everything it offers in its menus |
 | `main.c` | `ui`, `script`, `session`, `experiment`, `samples`, `memcheck`, `util` |
 
 There are no cycles: lower layers never include higher ones.
@@ -132,6 +134,7 @@ both is what keeps the history exact after undo, redo and reset.
 | Structure | File | Purpose |
 |---|---|---|
 | `Histogram` | `intensity.h` | 256 counts over the normalised 0..255 range + total |
+| `Stat` | `stats.h` | n, mean and sample standard deviation of a set of measurements |
 | `ImageStats` | `intensity.h` | min, max, mean, std. dev., median, entropy, distinct values |
 | `CannyStages` | `edge.h` | optional copies of every Canny stage (smoothed, magnitude, direction, NMS, classes) |
 | `QualityMetrics` | `metrics.h` | MSE, MAE, PSNR, SSIM, `perfect` flag |
@@ -174,7 +177,11 @@ every allocation follows one of these rules:
 * Size arithmetic happens **before** allocation: `image_size_ok` rejects sizes whose product
   would overflow or exceed the limit, so `calloc` is never called with a wrapped-around size.
 * The user interface prints the message and keeps going; nothing calls `exit()` on an error.
-* End of input (EOF) is treated as "quit": `ui_read_line` sets a flag, every prompt returns 0,
+* Writing never destroys a file by accident: every menu dialog that writes a file asks before
+  replacing an existing one (`confirm_overwrite` in `ui.c`, test T90). Scripts and batch jobs
+  overwrite without asking, because replaying a history must reproduce its outputs.
+* Output folders are created together with any missing parent folders (`util_mkdir`, T88).
+* End of input (EOF) is treated as "quit": `input_line` (`input.c`) sets a flag, every prompt returns 0,
   and `ui_run` leaves its loop and frees the session (test T77).
 
 ---
@@ -183,9 +190,9 @@ every allocation follows one of these rules:
 
 ### 5.1 Menu: "6 → 3 → K = 3" (median filter)
 
-1. `ui_run` (`ui.c`) reads the choice with `ui_read_int("Choice: ", 0, 20, …)`, which loops until
+1. `ui_run` (`ui.c`) reads the choice with `input_int("Choice: ", 0, 20, …)` (`input.c`), which loops until
    the input is a whole number in range. `6` → `filter_menu(&s)`.
-2. `filter_menu` reads `3` (median) and the size `K` with `ui_read_int_default`, re-asking until
+2. `filter_menu` reads `3` (median) and the size `K` with `input_int_default`, re-asking until
    `K` is odd, then builds the operation: `make_op(OP_MEDIAN, 1, 3, …)` → `Op{OP_MEDIAN, 1, {3}}`.
 3. `apply_op(s, &op)` (`ui.c`) remembers the old size and calls `session_apply`.
 4. `session_apply` (`session.c`):
@@ -235,10 +242,12 @@ contains one (`script_line_is_load`, `script_file_loads_image`; test T83).
    cannot overflow.
 3. Check `width, height > 0`, `image_size_ok` (overflow/limit), `1 ≤ maxval ≤ 255`.
 4. `image_create`, then read the pixels: P2 token by token (missing / malformed / out-of-range
-   values are reported with row and column); P5 with one `fread` and a range check.
+   values are reported with row and column, and anything but whitespace or comments after the
+   last pixel is reported as extra data, T89); P5 with one `fread` and a range check.
 5. Any failure frees the half-built image and returns `NULL`; `session_load` then returns 0 and
    **the previous session is untouched**. On success `session_set_image` stores the image as
-   `original`, a clone as `current`, clears both stacks and starts a new history.
+   `original`, a clone as `current`, clears both stacks and starts a new history. The menu then
+   prints the size and basic statistics (min, max, mean, standard deviation …), T91.
 
 ### 5.5 A failing operation ("crop 500 0 10 10" on a 256×256 image)
 
@@ -333,7 +342,9 @@ rotations (180 → 45); a 90° image rotation shifts the bits by 2, so the histo
 For every image, density and seed one noisy image is made, and **every filter is applied to that
 same noisy image**. Differences such as "median 3×3 minus mean 3×3" are therefore paired: the
 noise is identical, only the filter differs. The mean and sample standard deviation of the paired
-differences give a 95% confidence interval `mean ± t·sd/√n` (Student t table in `t_critical`).
+differences give a 95% confidence interval `mean ± t·sd/√n`. These formulas live in their own
+module, `stats.c` (`stats_describe`, `stats_t_critical95`, `stats_ci95`, `stats_verdict`), and
+are checked with hand-calculated tests (T94, T95).
 A hypothesis is "supported" only when the whole interval is on the predicted side of zero.
 
 ---
@@ -368,9 +379,10 @@ A hypothesis is "supported" only when the whole interval is on the predicted sid
 
 | What | Where | How to regenerate |
 |---|---|---|
-| 87 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
+| 105 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
 | Memory: 0 leaks in every program mode | `docs/MEMORY_CHECK.md` | `build.bat memcheck` |
-| Test-suite strength: 25 deliberate bugs, all detected | `docs/MUTATION_TESTING.md` | `python tools/mutation_test.py` |
+| Test-suite strength: 33 deliberate bugs, all detected | `docs/MUTATION_TESTING.md` | `python tools/mutation_test.py` |
 | Graphical viewer shows both images, program exits normally | `docs/images/viewer_original_vs_current.png` | `powershell -File tools\viewer_check.ps1` |
 | gcc/clang/MSVC builds without warnings, sanitizers, tests | GitHub *Actions* tab | `.github/workflows/ci.yml` (every push) |
+| Line coverage of all tests, per file | run summary of the CI *Line coverage* job | `make coverage` (Linux/MinGW with gcc) |
 | Experiment raw data, statistics, charts | `results/` | `imgproc --experiment results`, `python tools/plot_results.py` |

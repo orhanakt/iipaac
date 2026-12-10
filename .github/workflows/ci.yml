@@ -5,6 +5,7 @@
 #   Linux  / gcc   : warnings are errors, all tests, experiment, ASan + UBSan
 #   Linux  / clang : warnings are errors, all tests
 #   Windows / MSVC : /W4 /WX build, all tests, debug-heap memory check
+#   Coverage       : line coverage of all tests (gcov), shown in the run summary
 name: build-and-test
 
 on:
@@ -29,6 +30,25 @@ jobs:
         run: ./imgproc --experiment build/ci-results > build-ci-experiment.log && tail -n 25 build-ci-experiment.log
       - name: AddressSanitizer + UndefinedBehaviorSanitizer (includes leak detection)
         run: make asan
+
+  coverage:
+    name: Line coverage (gcov)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with --coverage and run tests, a script and the experiment
+        run: make coverage
+      - name: Show the coverage table in the run summary
+        if: always()
+        run: cat build/coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: |
+            build/coverage/coverage.md
+            build/coverage/gcov.txt
 
   linux-clang:
     name: Linux / clang

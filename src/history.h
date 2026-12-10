@@ -46,6 +46,10 @@ int history_start(History *h, const char *source);
 /* Append to the session log (printf-style). */
 int history_log(History *h, const char *fmt, ...);
 
+/* Readable description of one pipeline step, e.g. "median 3" ->
+ * "median filter, 3x3" (the command itself if it cannot be parsed). */
+void history_describe_step(const char *command, char *buf, size_t n);
+
 /* Export as a replayable script with the session log as comments. */
 int history_export(const History *h, const char *path, const char *last_saved,
                    char *err, size_t errlen);

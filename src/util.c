@@ -152,21 +152,44 @@ int util_parse_double(const char *s, double *out)
     return 1;
 }
 
-int util_mkdir(const char *path)
+static int make_one_dir(const char *path)
 {
     int rc;
-    if (path == NULL || *path == '\0') {
-        return 0;
-    }
 #ifdef _WIN32
     rc = _mkdir(path);
 #else
     rc = mkdir(path, 0755);
 #endif
-    if (rc == 0 || errno == EEXIST) {
-        return 1;
+    return rc == 0 || errno == EEXIST;
+}
+
+int util_mkdir(const char *path)
+{
+    char buf[PATH_LEN];
+    size_t i, len;
+    if (path == NULL || *path == '\0') {
+        return 0;
     }
-    return 0;
+    len = strlen(path);
+    if (len >= sizeof buf) {
+        return 0;
+    }
+    memcpy(buf, path, len + 1);
+    /* create every parent first, like "mkdir -p": a/b/c -> a, a/b, a/b/c.
+       Leading separators (absolute or network paths) and drive letters
+       such as "C:" are not directories of their own and are skipped. */
+    for (i = 1; i < len; i++) {
+        if ((buf[i] == '/' || buf[i] == '\\') && buf[i - 1] != '/' && buf[i - 1] != '\\' &&
+            buf[i - 1] != ':') {
+            char saved = buf[i];
+            buf[i] = '\0';
+            if (!make_one_dir(buf)) {
+                return 0;
+            }
+            buf[i] = saved;
+        }
+    }
+    return make_one_dir(buf);
 }
 
 void util_path_join(char *out, size_t n, const char *dir, const char *file)

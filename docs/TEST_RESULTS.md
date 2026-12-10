@@ -2,7 +2,7 @@
 
 Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is an actual result produced by running the implementation.
 
-**87 of 87 tests passed.**
+**105 of 105 tests passed.**
 
 | ID | Category | Test | Input | Expected | Actual | Result |
 |---|---|---|---|---|---|---|
@@ -78,7 +78,7 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T70 | session | Exported history replays to the identical image | history.txt via script | replay succeeds, image identical | identical=1  | PASS |
 | T71 | session | Invalid commands rejected by the parser | 'blur 3', 'gaussian 5', 'median three' | unknown op; wrong parameter count; not an integer | unknown operation 'blur' (type 'ops' or 'help' for the list) / wrong number of parameters; usage: gaussian K SIGMA | PASS |
 | T72 | robustness | P2 file with Windows CRLF line endings and a comment | crlf_windows.pgm | 3x2, pixels 1,2,3,4,5,255 | 1,2,3,4,5,255 | PASS |
-| T73 | robustness | Loader fuzz test: 3000 corrupted / random files | mutated P2/P5 files, random bytes | no crash; every file gives a valid image or an error message | 465 accepted as valid, 2535 rejected with a message, 0 invalid outcomes | PASS |
+| T73 | robustness | Loader fuzz test: 3000 corrupted / random files | mutated P2/P5 files, random bytes | no crash; every file gives a valid image or an error message | 423 accepted as valid, 2577 rejected with a message, 0 invalid outcomes | PASS |
 | T74 | robustness | 4000 random commands (often invalid), undo, redo, reset | random op names and parameters on a 24x18 image | no crash, image always valid, history replay always reproduces the image | 369 applied, 3055 rejected, 0 invalid states, 80/80 replays identical | PASS |
 | T75 | end-to-end | Completion standard via the real menu (invalid input mixed in) | load unfamiliar P5 -> median 3 -> contrast -> Sobel -> threshold -> undo -> bad crop -> save -> exit | exit code 0; saved image = median+contrast+Sobel computed directly; errors reported | exit=0, saved=yes, identical=1 | PASS |
 | T76 | end-to-end | History exported from the menu replays to the saved image | e2e_history.txt | script runs; image identical | identical=1  | PASS |
@@ -93,3 +93,21 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T85 | extension | [ext] Adaptive threshold, hand-calculated | [10 10 10; 10 50 10; 10 10 10], K=3 with C=0 and C=5; flat image C=0; K=4 | C=0: only the centre is 255; C=5: all 255; tie v = mean -> 0; even K rejected | C=0: 0,0,0,0,255,0,0,0,0; C=5 min 255; tie max 0; K=4 rejected | PASS |
 | T86 | extension | Run-time size check: expected size matches every operation's result | 18 operations on a 7x5 image (enlarge 3 -> 21x15, reduce 2 -> 3x2, rotate 90 -> 5x7, ...) | all sizes as expected; rotate_any with an expanding canvas has no fixed size | 18 checked, 0 wrong, expanding rotation not predicted | PASS |
 | T87 | extension | [ext] Batch processing of several images with one script | --batch 'median 3, negative, save $OUT/$NAME_copy.pgm p5' on 2 images + 1 missing file | exit code not 0 (one file failed); both results correct; $NAME/$OUT expanded; histories replay | exit=1, a ok, b ok, copy ok, history replay ok | PASS |
+| T88 | file I/O | Output folders are created together with missing parents | tests/out/deep/a/b/c (twice), tests/out/deep2/x/y/ | all succeed; file can be written inside | created=1 again=1 trailing-slash=1 writable=1 | PASS |
+| T89 | file I/O | More pixel values than the header declares is rejected | 2x2 header with 7 values; 2x2 file ending in a comment | first rejected ('first extra value 5'); second loads as 1,2,3,4 | malformed pixel data: more than the 4 values declared by the header (2x2); first extra value '5' / trailing comment accepted | PASS |
+| T90 | end-to-end | Menu asks before overwriting an existing file | save onto an existing file and answer n, then onto another and answer y | first file unchanged with a message; second file replaced by the result | exit=0, kept file unchanged, replaced file replaced | PASS |
+| T91 | end-to-end | Size and basic statistics are shown right after loading | load in the menu | 'Dimensions and basic statistics' with min, max, mean and std. dev. | statistics block printed | PASS |
+| T92 | history | History export has a readable line like the specification's example | median 3, contrast, sobel, threshold 60 | 'Load image -> median filter, 3x3 -> contrast stretching -> Sobel ... -> threshold 60' | readable line present, commands replay to the same image | PASS |
+| T93 | file I/O | Histogram and LBP histogram CSV export | [0 0 128 255]; LBP histogram with all weight in bin 180 | header + 256 rows; 0: 2 / 0.5 / 0.5; 128: 1 / 0.25 / 0.75; 255: cumulative 1; LBP 180: 1.0 | saved=1/1, 256 data rows | PASS |
+| T94 | stats | Mean and sample standard deviation (hand-calculated) | {2,4,4,4,5,5,7,9}; {1,-1,3} with negatives = not available | mean 5, sd sqrt(32/7) = 2.13809; second: n 2, mean 2 | mean 5.00000 sd 2.13809; n 2 mean 2.000 | PASS |
+| T95 | stats | 95% confidence interval and hypothesis verdicts | {1,2,3,4}; t table; verdicts for intervals [0.45,4.55], [-1,2], [-3,-1] | t(1)=12.706 t(9)=2.262 t(100)=1.96; CI [0.44603, 4.55397]; supported / contradicted / inconclusive / no prediction | CI [0.44603, 4.55397], verdict(+1) = supported | PASS |
+| T96 | extra | [ext] Gamma correction, hand-calculated | [0 64 255], gamma 2 and 0.5; gamma 0 | 0,16,255 and 0,128,255; gamma 0 rejected | gamma 2: 16, gamma 0.5: 128 | PASS |
+| T97 | extra | [ext] Normalisation of a maxval-15 image to 0..255 | [0 5 15], maxval 15 | 0,85,255 with maxval 255 | maxval 255 | PASS |
+| T98 | extra | [ext] Dilation and erosion (3x3) | 5x5 zeros with centre 90 | dilation: 3x3 block of 90; erosion of that: the single impulse; erosion of the impulse: all 0 | block=1 closing=1 | PASS |
+| T99 | extra | [ext] Unsharp masking, hand-calculated | 8x3 step 50|150, K=3, sigma 1, amount 1 | x=3: 23, x=4: 177, far pixels unchanged; constant image unchanged | x=3: 23, x=4: 177 | PASS |
+| T100 | extra | [ext] Gaussian noise | 64x64 constant 128, sigma 20, seed 5 (twice); sigma 0 | mean difference ~0 (|m| < 1.5), sd ~20 (18.5..21.5), same seed same noise, sigma 0 = no change | mean 0.503, sd 19.649 | PASS |
+| T101 | extra | [ext] SSIM, hand-calculated | 16x16 constant 100 vs constant 110 | (22000 + 6.5025) / (22100 + 6.5025) = 0.9954764 | SSIM 0.9954764 | PASS |
+| T102 | extra | [ext] BMP export file layout | 3x2 [10 20 30; 40 50 60] | BM, size 1086, offset 1078, 3x2, 8 bits; rows stored bottom-up and padded: 40 50 60 0 10 20 30 0 | 1086 bytes, first stored row 40 50 60 | PASS |
+| T103 | extra | [ext] LBP chi-square / intersection distances and uniform LBP image | histograms all in bin 0 vs bin 1; hand 3x3 (code 180) and flat 3x3 (code 255) | L1 2, chi-square 2, 1-intersection 1, self 0; uniform: 180 -> 9 (shown 252), 255 -> 8 (224) | chi2 2.000, uniform codes 252 and 224 | PASS |
+| T104 | extra | [ext] Difference image and percentile contrast stretch | |[10 200] - [20 100]| x1 and x2; values 0..99 stretched between the 10% and 90% percentiles | 10,100 and 20,200; size mismatch rejected; 0->0, 9->0, 49->128, 89->255, 99->255 | 49 -> 128, 89 -> 255 | PASS |
+| T105 | extra | [ext] Rotation by 45 degrees: canvas size | 10x10, expand 1 and expand 0 | ceil(10 cos45 + 10 sin45) = 15 -> 15x15; without expanding 10x10 | 15x15 and 10x10 | PASS |

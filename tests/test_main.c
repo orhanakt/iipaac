@@ -20,6 +20,7 @@
 #include "samples.h"
 #include "script.h"
 #include "session.h"
+#include "stats.h"
 #include "transform.h"
 #include "util.h"
 
@@ -1355,6 +1356,357 @@ static void test_extensions(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* Fixes from the code review: folders, extra data, overwrite, stats  */
+/* after loading, readable history, CSV export, experiment statistics  */
+/* ------------------------------------------------------------------ */
+
+static void test_review_fixes(void)
+{
+    char err[ERR_LEN] = "", buf[128];
+    Image *img;
+
+    /* output folders with several missing parents ("mkdir -p") */
+    {
+        FILE *f;
+        int made = util_mkdir(OUT "deep/a/b/c");
+        int again = util_mkdir(OUT "deep/a/b/c");
+        int slash = util_mkdir(OUT "deep2/x/y/");
+        int writable = 0;
+        f = fopen(OUT "deep/a/b/c/probe.txt", "w");
+        if (f != NULL) {
+            writable = 1;
+            fclose(f);
+        }
+        record("file I/O", "Output folders are created together with missing parents",
+               "tests/out/deep/a/b/c (twice), tests/out/deep2/x/y/", "all succeed; file can be written inside",
+               made && again && slash && writable, "created=%d again=%d trailing-slash=%d writable=%d",
+               made, again, slash, writable);
+    }
+
+    /* P2 data that does not match the header */
+    {
+        static const int ex[4] = { 1, 2, 3, 4 };
+        Image *ok;
+        img = pgm_load(DATA "extra_pixels.pgm", NULL, err, sizeof err);
+        snprintf(buf, sizeof buf, "%s", err);
+        ok = pgm_load(DATA "trailing_comment.pgm", NULL, err, sizeof err);
+        record("file I/O", "More pixel values than the header declares is rejected",
+               "2x2 header with 7 values; 2x2 file ending in a comment",
+               "first rejected ('first extra value 5'); second loads as 1,2,3,4",
+               img == NULL && strstr(buf, "first extra value '5'") != NULL && pixels_match(ok, ex, 4),
+               "%s | trailing comment %s", buf, ok ? "accepted" : err);
+        image_free(img);
+        image_free(ok);
+    }
+
+    /* menu: overwrite question, statistics after loading */
+    if (g_imgproc == NULL || !util_file_exists(g_imgproc)) {
+        record("end-to-end", "Menu asks before overwriting an existing file", "-", "program available", 0,
+               "%s not found (build imgproc first)", g_imgproc ? g_imgproc : "imgproc");
+        record("end-to-end", "Size and basic statistics are shown right after loading", "-",
+               "program available", 0, "%s not found (build imgproc first)", g_imgproc ? g_imgproc : "imgproc");
+    } else {
+        char cmd[PATH_LEN];
+        Image *src = sample_scene(30, 20), *other = sample_edges(12, 8), *neg, *keep, *repl;
+        int rc;
+        pgm_save(src, OUT "ow_src.pgm", PGM_FORMAT_P2, err, sizeof err);
+        pgm_save(other, OUT "ow_keep.pgm", PGM_FORMAT_P2, err, sizeof err);
+        pgm_save(other, OUT "ow_replace.pgm", PGM_FORMAT_P2, err, sizeof err);
+        write_text(OUT "menu_input_overwrite.txt",
+                   "1\n" OUT "ow_src.pgm\n"              /* load (statistics are printed)  */
+                   "5\n1\n"                              /* negative                       */
+                   "2\n" OUT "ow_keep.pgm\nn\n"          /* existing file -> keep it       */
+                   "2\n" OUT "ow_replace.pgm\ny\n1\n"    /* existing file -> replace it    */
+                   "0\n");
+        snprintf(cmd, sizeof cmd, "\"%s\" < " OUT "menu_input_overwrite.txt > " OUT
+                 "menu_output_overwrite.txt 2>&1", g_imgproc);
+        rc = system(cmd);
+        neg = intensity_negative(src, err, sizeof err);
+        keep = pgm_load(OUT "ow_keep.pgm", NULL, err, sizeof err);
+        repl = pgm_load(OUT "ow_replace.pgm", NULL, err, sizeof err);
+        record("end-to-end", "Menu asks before overwriting an existing file",
+               "save onto an existing file and answer n, then onto another and answer y",
+               "first file unchanged with a message; second file replaced by the result",
+               rc == 0 && image_equal(keep, other) && image_equal(repl, neg) &&
+               file_contains(OUT "menu_output_overwrite.txt", "Not written; the existing file was kept."),
+               "exit=%d, kept file %s, replaced file %s", rc, image_equal(keep, other) ? "unchanged" : "CHANGED",
+               image_equal(repl, neg) ? "replaced" : "not replaced");
+        record("end-to-end", "Size and basic statistics are shown right after loading",
+               "load in the menu", "'Dimensions and basic statistics' with min, max, mean and std. dev.",
+               file_contains(OUT "menu_output_overwrite.txt", "Dimensions and basic statistics:") &&
+               file_contains(OUT "menu_output_overwrite.txt", "size 30x20") &&
+               file_contains(OUT "menu_output_overwrite.txt", "std.dev"),
+               "statistics block %s", file_contains(OUT "menu_output_overwrite.txt",
+                                                    "Dimensions and basic statistics:") ? "printed" : "missing");
+        image_free(src); image_free(other); image_free(neg); image_free(keep); image_free(repl);
+    }
+
+    /* readable history in the style of the specification */
+    {
+        Session s;
+        Session r;
+        ScriptContext ctx;
+        int replay;
+        session_init(&s);
+        session_set_image(&s, sample_scene(40, 30), "readable-test", err, sizeof err);
+        apply_text(&s, "median 3");
+        apply_text(&s, "contrast");
+        apply_text(&s, "sobel");
+        apply_text(&s, "threshold 60");
+        history_export(&s.history, OUT "readable_history.txt", NULL, err, sizeof err);
+        session_init(&r);
+        script_context_init(&ctx);
+        ctx.verbose = 0;
+        /* the source "readable-test" is not a file: replay from the same image instead */
+        session_set_image(&r, sample_scene(40, 30), "readable-test", err, sizeof err);
+        replay = apply_text(&r, "median 3") && apply_text(&r, "contrast") && apply_text(&r, "sobel") &&
+                 apply_text(&r, "threshold 60") && image_equal(r.current, s.current);
+        record("history", "History export has a readable line like the specification's example",
+               "median 3, contrast, sobel, threshold 60",
+               "'Load image -> median filter, 3x3 -> contrast stretching -> Sobel ... -> threshold 60'",
+               file_contains(OUT "readable_history.txt", "Load image -> median filter, 3x3 -> contrast stretching -> Sobel") &&
+               file_contains(OUT "readable_history.txt", "-> threshold 60") &&
+               file_contains(OUT "readable_history.txt", "\nmedian 3") && replay,
+               "readable line %s, commands %s",
+               file_contains(OUT "readable_history.txt", "median filter, 3x3") ? "present" : "missing",
+               replay ? "replay to the same image" : "do not replay");
+        session_free(&s);
+        session_free(&r);
+    }
+
+    /* histogram CSV export (required by the specification) */
+    {
+        static const int v[4] = { 0, 0, 128, 255 };
+        Image *m = make_image(2, 2, 255, v);
+        Histogram h;
+        double lh[256];
+        int ok1, ok2, rows = 0;
+        FILE *f;
+        char line[128];
+        histogram_compute(m, &h);
+        ok1 = histogram_save_csv(h.counts, OUT "hist.csv", "test histogram", err, sizeof err);
+        f = fopen(OUT "hist.csv", "r");
+        while (f != NULL && fgets(line, sizeof line, f) != NULL) {
+            if (line[0] >= '0' && line[0] <= '9') rows++;
+        }
+        if (f != NULL) fclose(f);
+        memset(lh, 0, sizeof lh);
+        lh[180] = 1.0;
+        ok2 = normhist_save_csv(lh, OUT "lbp_hist.csv", "LBP", err, sizeof err);
+        record("file I/O", "Histogram and LBP histogram CSV export",
+               "[0 0 128 255]; LBP histogram with all weight in bin 180",
+               "header + 256 rows; 0: 2 / 0.5 / 0.5; 128: 1 / 0.25 / 0.75; 255: cumulative 1; LBP 180: 1.0",
+               ok1 && ok2 && rows == 256 &&
+               file_contains(OUT "hist.csv", "bin,count,normalized,cumulative") &&
+               file_contains(OUT "hist.csv", "\n0,2,0.50000000,0.50000000") &&
+               file_contains(OUT "hist.csv", "\n128,1,0.25000000,0.75000000") &&
+               file_contains(OUT "hist.csv", "\n255,1,0.25000000,1.00000000") &&
+               file_contains(OUT "lbp_hist.csv", "\n180,1.00000000"),
+               "saved=%d/%d, %d data rows", ok1, ok2, rows);
+        image_free(m);
+    }
+
+    /* statistics used for the hypothesis verdicts, checked by hand */
+    {
+        static const double v[8] = { 2, 4, 4, 4, 5, 5, 7, 9 };
+        static const double w[3] = { 1, -1, 3 };
+        Stat a = stats_describe(v, 8, 0), b = stats_describe(w, 3, 1);
+        record("stats", "Mean and sample standard deviation (hand-calculated)",
+               "{2,4,4,4,5,5,7,9}; {1,-1,3} with negatives = not available",
+               "mean 5, sd sqrt(32/7) = 2.13809; second: n 2, mean 2",
+               a.n == 8 && fabs(a.mean - 5.0) < 1e-12 && fabs(a.sd - sqrt(32.0 / 7.0)) < 1e-12 &&
+               b.n == 2 && fabs(b.mean - 2.0) < 1e-12,
+               "mean %.5f sd %.5f; n %d mean %.3f", a.mean, a.sd, b.n, b.mean);
+    }
+    {
+        static const double v[4] = { 1, 2, 3, 4 };
+        Stat s = stats_describe(v, 4, 0);
+        double lo, hi;
+        stats_ci95(s, &lo, &hi);
+        /* 2.5 -+ 3.182 * 1.29099 / 2 = 2.5 -+ 2.05397 */
+        record("stats", "95% confidence interval and hypothesis verdicts",
+               "{1,2,3,4}; t table; verdicts for intervals [0.45,4.55], [-1,2], [-3,-1]",
+               "t(1)=12.706 t(9)=2.262 t(100)=1.96; CI [0.44603, 4.55397]; supported / contradicted / "
+               "inconclusive / no prediction",
+               fabs(stats_t_critical95(1) - 12.706) < 1e-9 && fabs(stats_t_critical95(9) - 2.262) < 1e-9 &&
+               fabs(stats_t_critical95(100) - 1.96) < 1e-9 && fabs(lo - 0.44603) < 1e-4 &&
+               fabs(hi - 4.55397) < 1e-4 &&
+               strcmp(stats_verdict(4, lo, hi, 1), "supported") == 0 &&
+               strcmp(stats_verdict(4, lo, hi, -1), "contradicted") == 0 &&
+               strcmp(stats_verdict(4, -1.0, 2.0, 1), "inconclusive") == 0 &&
+               strcmp(stats_verdict(4, -3.0, -1.0, -1), "supported") == 0 &&
+               strcmp(stats_verdict(4, lo, hi, 0), "no prediction (A > B)") == 0 &&
+               strcmp(stats_verdict(0, 0.0, 0.0, 1), "no data") == 0,
+               "CI [%.5f, %.5f], verdict(+1) = %s", lo, hi, stats_verdict(4, lo, hi, 1));
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Extras beyond the specification, each checked by hand              */
+/* ------------------------------------------------------------------ */
+
+static void test_extras(void)
+{
+    char err[ERR_LEN] = "", buf[128];
+
+    {   /* gamma: 255 * (64/255)^2 = 16.06 -> 16; 255 * (64/255)^0.5 = 127.75 -> 128 */
+        static const int v[3] = { 0, 64, 255 };
+        static const int e2[3] = { 0, 16, 255 }, e05[3] = { 0, 128, 255 };
+        Image *m = make_image(3, 1, 255, v);
+        Image *g2 = intensity_gamma(m, 2.0, err, sizeof err), *g05 = intensity_gamma(m, 0.5, err, sizeof err);
+        Image *bad = intensity_gamma(m, 0.0, err, sizeof err);
+        record("extra", "[ext] Gamma correction, hand-calculated", "[0 64 255], gamma 2 and 0.5; gamma 0",
+               "0,16,255 and 0,128,255; gamma 0 rejected",
+               pixels_match(g2, e2, 3) && pixels_match(g05, e05, 3) && bad == NULL,
+               "gamma 2: %d, gamma 0.5: %d", g2 ? g2->pixels[1] : -1, g05 ? g05->pixels[1] : -1);
+        image_free(g2); image_free(g05); image_free(bad); image_free(m);
+    }
+    {   /* normalise maxval 15 to 0..255 */
+        static const int v[3] = { 0, 5, 15 }, ex[3] = { 0, 85, 255 };
+        Image *m = make_image(3, 1, 15, v), *n = intensity_normalize(m, err, sizeof err);
+        record("extra", "[ext] Normalisation of a maxval-15 image to 0..255", "[0 5 15], maxval 15",
+               "0,85,255 with maxval 255", pixels_match(n, ex, 3) && n->maxval == 255,
+               "maxval %d", n ? n->maxval : -1);
+        image_free(n); image_free(m);
+    }
+    {   /* dilation spreads an impulse to 3x3, erosion of that gives the impulse back */
+        Image *imp = make_constant(5, 5, 0), *d, *e, *e0;
+        int x, y, block = 1;
+        IMG_AT(imp, 2, 2) = 90;
+        d = filter_max(imp, 3, err, sizeof err);
+        e = d ? filter_min(d, 3, err, sizeof err) : NULL;
+        e0 = filter_min(imp, 3, err, sizeof err);
+        for (y = 0; y < 5 && d; y++) {
+            for (x = 0; x < 5; x++) {
+                int inside = x >= 1 && x <= 3 && y >= 1 && y <= 3;
+                if (IMG_AT(d, x, y) != (inside ? 90 : 0)) block = 0;
+            }
+        }
+        record("extra", "[ext] Dilation and erosion (3x3)", "5x5 zeros with centre 90",
+               "dilation: 3x3 block of 90; erosion of that: the single impulse; erosion of the impulse: all 0",
+               d && block && image_equal(e, imp) && e0 && IMG_AT(e0, 2, 2) == 0,
+               "block=%d closing=%d", block, image_equal(e, imp));
+        image_free(d); image_free(e); image_free(e0); image_free(imp);
+    }
+    {   /* unsharp masking overshoots on both sides of an edge:
+           blur(x=3) = 0.274*50 + 0.452*50 + 0.274*150 = 77.4 -> 77, out = 50 + (50-77) = 23
+           blur(x=4) = 0.274*50 + 0.452*150 + 0.274*150 = 122.6 -> 123, out = 150 + 27 = 177 */
+        Image *m = image_create(8, 3, 255), *u, *k = make_constant(6, 6, 90), *uk;
+        int x, y;
+        for (y = 0; y < 3; y++) for (x = 0; x < 8; x++) IMG_AT(m, x, y) = (unsigned char)(x < 4 ? 50 : 150);
+        u = filter_unsharp(m, 3, 1.0, 1.0, err, sizeof err);
+        uk = filter_unsharp(k, 3, 1.0, 1.0, err, sizeof err);
+        record("extra", "[ext] Unsharp masking, hand-calculated", "8x3 step 50|150, K=3, sigma 1, amount 1",
+               "x=3: 23, x=4: 177, far pixels unchanged; constant image unchanged",
+               u && IMG_AT(u, 3, 1) == 23 && IMG_AT(u, 4, 1) == 177 && IMG_AT(u, 0, 1) == 50 &&
+               IMG_AT(u, 7, 1) == 150 && image_equal(uk, k),
+               "x=3: %d, x=4: %d", u ? IMG_AT(u, 3, 1) : -1, u ? IMG_AT(u, 4, 1) : -1);
+        image_free(u); image_free(uk); image_free(m); image_free(k);
+    }
+    {   /* Gaussian noise: zero-mean, requested spread, reproducible, clean image untouched */
+        Image *c = make_constant(64, 64, 128), *copy = image_clone(c);
+        Image *n1 = noise_gaussian(c, 20.0, 5, err, sizeof err), *n2 = noise_gaussian(c, 20.0, 5, err, sizeof err);
+        Image *n0 = noise_gaussian(c, 0.0, 5, err, sizeof err);
+        double diff[64 * 64];
+        Stat st;
+        size_t i;
+        for (i = 0; i < 64 * 64 && n1; i++) diff[i] = (double)n1->pixels[i] - 128.0;
+        st = stats_describe(diff, 64 * 64, 0);
+        record("extra", "[ext] Gaussian noise", "64x64 constant 128, sigma 20, seed 5 (twice); sigma 0",
+               "mean difference ~0 (|m| < 1.5), sd ~20 (18.5..21.5), same seed same noise, sigma 0 = no change",
+               n1 && fabs(st.mean) < 1.5 && st.sd > 18.5 && st.sd < 21.5 && image_equal(n1, n2) &&
+               image_equal(n0, c) && image_equal(c, copy),
+               "mean %.3f, sd %.3f", st.mean, st.sd);
+        image_free(n1); image_free(n2); image_free(n0); image_free(c); image_free(copy);
+    }
+    {   /* SSIM of two constant images: ((2*100*110 + C1) / (100^2 + 110^2 + C1)), C1 = (0.01*255)^2 */
+        Image *a = make_constant(16, 16, 100), *b = make_constant(16, 16, 110);
+        double c1 = (0.01 * 255) * (0.01 * 255), expect = (22000.0 + c1) / (22100.0 + c1);
+        double got = metrics_ssim(a, b);
+        record("extra", "[ext] SSIM, hand-calculated", "16x16 constant 100 vs constant 110",
+               "(22000 + 6.5025) / (22100 + 6.5025) = 0.9954764", fabs(got - expect) < 1e-9,
+               "SSIM %.7f", got);
+        image_free(a); image_free(b);
+    }
+    {   /* BMP layout: header fields, palette, bottom-up rows padded to 4 bytes */
+        static const int v[6] = { 10, 20, 30, 40, 50, 60 };
+        Image *m = make_image(3, 2, 255, v);
+        unsigned char b[1100];
+        size_t got = 0;
+        FILE *f;
+        int ok;
+        ok = bmp_save(m, OUT "layout.bmp", err, sizeof err);
+        f = fopen(OUT "layout.bmp", "rb");
+        if (f != NULL) {
+            got = fread(b, 1, sizeof b, f);
+            fclose(f);
+        }
+#define U32(o) ((unsigned long)b[o] | ((unsigned long)b[(o) + 1] << 8) | ((unsigned long)b[(o) + 2] << 16) | \
+                ((unsigned long)b[(o) + 3] << 24))
+        record("extra", "[ext] BMP export file layout", "3x2 [10 20 30; 40 50 60]",
+               "BM, size 1086, offset 1078, 3x2, 8 bits; rows stored bottom-up and padded: 40 50 60 0 10 20 30 0",
+               ok && got == 1086 && b[0] == 'B' && b[1] == 'M' && U32(2) == 1086 && U32(10) == 1078 &&
+               U32(18) == 3 && U32(22) == 2 && b[28] == 8 && b[54 + 40] == 10 &&
+               b[1078] == 40 && b[1080] == 60 && b[1081] == 0 && b[1082] == 10 && b[1084] == 30,
+               "%lu bytes, first stored row %d %d %d", (unsigned long)got, got > 1080 ? b[1078] : -1,
+               got > 1080 ? b[1079] : -1, got > 1080 ? b[1080] : -1);
+#undef U32
+        image_free(m);
+    }
+    {   /* LBP distances and the uniform (riu2) LBP image */
+        double a[256], b[256];
+        static const int flat[9] = { 50, 50, 50, 50, 50, 50, 50, 50, 50 };
+        Image *hand = pgm_load(DATA "hand_lbp_3x3.pgm", NULL, err, sizeof err);
+        Image *f = make_image(3, 3, 255, flat);
+        Image *u1 = hand ? lbp_image(hand, LBP_UNIFORM, err, sizeof err) : NULL;
+        Image *u2 = lbp_image(f, LBP_UNIFORM, err, sizeof err);
+        memset(a, 0, sizeof a);
+        memset(b, 0, sizeof b);
+        a[0] = 1.0;
+        b[1] = 1.0;
+        record("extra", "[ext] LBP chi-square / intersection distances and uniform LBP image",
+               "histograms all in bin 0 vs bin 1; hand 3x3 (code 180) and flat 3x3 (code 255)",
+               "L1 2, chi-square 2, 1-intersection 1, self 0; uniform: 180 -> 9 (shown 252), 255 -> 8 (224)",
+               lbp_distance(a, b, LBP_DIST_L1) == 2.0 && lbp_distance(a, b, LBP_DIST_CHI2) == 2.0 &&
+               lbp_distance(a, b, LBP_DIST_INTERSECTION) == 1.0 && lbp_distance(a, a, LBP_DIST_CHI2) == 0.0 &&
+               u1 && IMG_AT(u1, 1, 1) == 252 && u2 && IMG_AT(u2, 1, 1) == 224,
+               "chi2 %.3f, uniform codes %d and %d", lbp_distance(a, b, LBP_DIST_CHI2),
+               u1 ? IMG_AT(u1, 1, 1) : -1, u2 ? IMG_AT(u2, 1, 1) : -1);
+        image_free(hand); image_free(f); image_free(u1); image_free(u2);
+    }
+    {   /* absolute difference and percentile contrast stretch */
+        static const int a[2] = { 10, 200 }, b[2] = { 20, 100 }, e1[2] = { 10, 100 }, e2[2] = { 20, 200 };
+        Image *ia = make_image(2, 1, 255, a), *ib = make_image(2, 1, 255, b), *small = make_constant(1, 1, 0);
+        Image *d1 = intensity_abs_diff(ia, ib, 1, err, sizeof err), *d2 = intensity_abs_diff(ia, ib, 2, err, sizeof err);
+        Image *dbad = intensity_abs_diff(ia, small, 1, err, sizeof err);
+        Image *ramp = image_create(10, 10, 255), *cs;
+        int i;
+        for (i = 0; i < 100; i++) ramp->pixels[i] = (unsigned char)i;
+        cs = intensity_contrast_stretch(ramp, 10.0, 90.0, err, sizeof err);   /* lo = 9, hi = 89 */
+        record("extra", "[ext] Difference image and percentile contrast stretch",
+               "|[10 200] - [20 100]| x1 and x2; values 0..99 stretched between the 10% and 90% percentiles",
+               "10,100 and 20,200; size mismatch rejected; 0->0, 9->0, 49->128, 89->255, 99->255",
+               pixels_match(d1, e1, 2) && pixels_match(d2, e2, 2) && dbad == NULL && cs &&
+               cs->pixels[0] == 0 && cs->pixels[9] == 0 && cs->pixels[49] == 128 && cs->pixels[89] == 255 &&
+               cs->pixels[99] == 255,
+               "49 -> %d, 89 -> %d", cs ? cs->pixels[49] : -1, cs ? cs->pixels[89] : -1);
+        image_free(d1); image_free(d2); image_free(dbad); image_free(ia); image_free(ib);
+        image_free(small); image_free(ramp); image_free(cs);
+    }
+    {   /* arbitrary rotation: canvas size */
+        Image *m = sample_scene(10, 10);
+        Image *r1 = transform_rotate_any(m, 45.0, 1, 0, err, sizeof err);
+        Image *r0 = transform_rotate_any(m, 45.0, 0, 0, err, sizeof err);
+        snprintf(buf, sizeof buf, "%dx%d and %dx%d", r1 ? r1->width : 0, r1 ? r1->height : 0,
+                 r0 ? r0->width : 0, r0 ? r0->height : 0);
+        record("extra", "[ext] Rotation by 45 degrees: canvas size", "10x10, expand 1 and expand 0",
+               "ceil(10 cos45 + 10 sin45) = 15 -> 15x15; without expanding 10x10",
+               r1 && r1->width == 15 && r1->height == 15 && r0 && r0->width == 10 && r0->height == 10, "%s", buf);
+        image_free(r1); image_free(r0); image_free(m);
+    }
+}
+
+/* ------------------------------------------------------------------ */
 
 static void write_markdown(const char *path, int passed)
 {
@@ -1425,6 +1777,8 @@ int main(int argc, char **argv)
     test_mutation_gaps();
     test_command_prompt_unsaved();
     test_extensions();
+    test_review_fixes();
+    test_extras();
     for (i = 0; i < g_count; i++) {
         passed += g_results[i].pass;
     }

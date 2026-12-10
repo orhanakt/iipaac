@@ -31,7 +31,7 @@ if errorlevel 1 goto no_cl
 
 :have_cl
 cd /d "%PROJECT%"
-set MODULES=src\util.c src\image.c src\image_io.c src\transform.c src\intensity.c src\filter.c src\edge.c src\lbp.c src\noise.c src\metrics.c src\history.c src\ops.c src\session.c src\script.c src\samples.c src\experiment.c src\viewer.c src\ui.c src\memcheck.c
+set MODULES=src\util.c src\image.c src\image_io.c src\transform.c src\intensity.c src\filter.c src\edge.c src\lbp.c src\noise.c src\metrics.c src\history.c src\ops.c src\session.c src\script.c src\samples.c src\experiment.c src\viewer.c src\input.c src\ui.c src\stats.c src\memcheck.c
 set COMMON=/nologo /std:c11 /W4 /WX /D_CRT_SECURE_NO_WARNINGS /Isrc
 set LIBS=user32.lib gdi32.lib
 
@@ -85,7 +85,8 @@ for %%S in (tests script failing_script batch experiment samples) do call :repor
 call :report_line menu_session tests\out\menu_output.txt
 call :report_line menu_eof tests\out\menu_output_eof.txt
 call :report_line menu_cancel tests\out\menu_output_cancel.txt
-findstr /c:"MEMCHECK" %OUT%\*.log tests\out\menu_output.txt tests\out\menu_output_eof.txt tests\out\menu_output_cancel.txt | findstr /c:"FAIL" >nul
+call :report_line menu_overwrite tests\out\menu_output_overwrite.txt
+findstr /c:"MEMCHECK" %OUT%\*.log tests\out\menu_output.txt tests\out\menu_output_eof.txt tests\out\menu_output_cancel.txt tests\out\menu_output_overwrite.txt | findstr /c:"FAIL" >nul
 if not errorlevel 1 (
     echo MEMORY CHECK FAILED - see %REPORT%
     exit /b 1

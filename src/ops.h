@@ -57,6 +57,11 @@ int op_parse_line(const char *line, Op *op, char *err, size_t errlen);
 /* Canonical text form of an operation ("gaussian 5 1.4"). */
 void op_format(const Op *op, char *buf, size_t n);
 
+/* Human-readable description for the history ("Gaussian filter, 5x5,
+ * sigma 1.4"), in the style of the specification's example
+ * "Load image -> median filter, 3x3 -> contrast stretching -> ...". */
+void op_describe(const Op *op, char *buf, size_t n);
+
 /* Apply to src, producing a new image (src unchanged). NULL on failure. */
 Image *op_apply(const Image *src, const Op *op, char *err, size_t errlen);
 

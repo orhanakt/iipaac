@@ -9,10 +9,12 @@
  *   - width/height must be positive and within IMAGE_MAX_DIM, and
  *     width*height must not exceed IMAGE_MAX_PIXELS (no size overflow);
  *   - maxval must be 1..255 (16-bit PGM is reported as unsupported);
- *   - P2: exactly width*height decimal values in [0, maxval]; comments are
+ *   - P2: exactly width*height decimal values in [0, maxval] (missing AND extra
+ *     values are errors); comments are
  *     tolerated between pixel values; missing, malformed or out-of-range
  *     values are errors and report their row/column;
- *   - P5: exactly one whitespace byte after maxval, then width*height bytes.
+ *   - P5: exactly one whitespace byte after maxval, then width*height bytes
+ *     (bytes after them are ignored: Netpbm allows several images per file).
  */
 #include "image_io.h"
 #include "util.h"
@@ -271,6 +273,15 @@ Image *pgm_load(const char *path, PgmFormat *format_out, char *err, size_t errle
                 return NULL;
             }
             img->pixels[i] = (unsigned char)v;
+        }
+        /* anything except whitespace and comments after the last pixel means
+           the file does not match its header (malformed pixel data) */
+        if (read_token(f, tok, sizeof tok, NULL) != 0) {
+            set_error(err, errlen, "malformed pixel data: more than the %lu values declared by the "
+                      "header (%ldx%ld); first extra value '%s'", (unsigned long)count, width, height, tok);
+            image_free(img);
+            fclose(f);
+            return NULL;
         }
     } else {
         size_t got;

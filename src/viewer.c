@@ -109,9 +109,17 @@ void viewer_history(const History *h)
            (unsigned long)h->pipeline.count, h->pipeline.count == 1 ? "" : "s",
            h->source[0] ? h->source : "none");
     for (i = 0; i < h->pipeline.count; i++) {
-        printf(" -> %s", h->pipeline.items[i]);
-        if ((i + 1) % 4 == 0 && i + 1 < h->pipeline.count) {
+        char step[160];
+        history_describe_step(h->pipeline.items[i], step, sizeof step);
+        printf(" -> %s", step);
+        if ((i + 1) % 3 == 0 && i + 1 < h->pipeline.count) {
             printf("\n   ");
+        }
+    }
+    if (h->pipeline.count > 0) {
+        printf("\n  As commands:");
+        for (i = 0; i < h->pipeline.count; i++) {
+            printf("%s%s", i == 0 ? " " : " ; ", h->pipeline.items[i]);
         }
     }
     printf("\n\n  Full session log (%lu entr%s):\n",

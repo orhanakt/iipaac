@@ -122,7 +122,8 @@ path and the output directory.
 | **LBP** | Neighbours visited clockwise from the top-left; top-left = bit 7 (MSB) … left = bit 0; bit = 1 if neighbour ≥ centre. Border pixels are 0 in the LBP image and **excluded** from the normalised 256-bin histogram. Distances: L1 (sum of absolute differences, 0–2), χ², 1 − intersection. A small distance means similar texture descriptors only, not the same object. |
 | **Noise** | Own PRNG (splitmix64 + xorshift64*), so seeds reproduce across compilers. Exactly `round(density·N)` distinct pixels are chosen (partial Fisher–Yates), half pepper (0) and half salt (maxval). The clean image is never modified. |
 | **PSNR** | `10·log10(M²/MSE)`; when MSE = 0 it is reported as `inf (perfect reconstruction)`. |
-| **Failure safety** | Operations always produce a new image; the current image is replaced only on success. A failed load keeps the previous image. Unsaved changes trigger save / discard / cancel before loading or exiting. |
+| **Failure safety** | Operations always produce a new image; the current image is replaced only on success. A failed load keeps the previous image. Unsaved changes trigger save / discard / cancel before loading or exiting. Menu dialogs ask before overwriting an existing file. |
+| **Pixel data must match the header** | A P2 file with fewer *or more* values than width × height is rejected (trailing whitespace and comments are fine). In P5, bytes after the image are ignored, because Netpbm allows several images in one file. |
 | **History** | Each undo entry stores the image **and** the pipeline, so undo, redo and reset (itself undoable) keep the history exact. The exported history is a runnable script (pipeline as commands, full log as comments); test T70 replays it and gets the identical image. A `save` line is exported only if the current image is the one that was saved. |
 
 ---
@@ -134,7 +135,8 @@ User interaction, core processing and file handling live in separate modules:
 | File | Responsibility |
 |---|---|
 | `src/main.c` | command-line options, starts the right mode |
-| `src/ui.c/.h` | interactive menus and validated input (**user interaction**) |
+| `src/ui.c/.h` | interactive menus (**user interaction**) |
+| `src/input.c/.h` | validated console input: numbers in range, y/n, end of input |
 | `src/image_io.c/.h` | PGM P2/P5 load/save, BMP export, histogram CSV (**file handling**) |
 | `src/image.c/.h` | `Image` structure, allocation, copy, clamping |
 | `src/transform.c/.h` | enlarge, reduce, bilinear resize, rotate, arbitrary rotation, flip, crop |
@@ -149,16 +151,17 @@ User interaction, core processing and file handling live in separate modules:
 | `src/history.c/.h` | effective pipeline + chronological log, export as script |
 | `src/script.c/.h` | command interpreter, script runner, batch processing |
 | `src/experiment.c/.h` | required experiment and Canny study |
+| `src/stats.c/.h` | mean, standard deviation, Student-t confidence interval, hypothesis verdict |
 | `src/samples.c/.h` | deterministic sample-image generator |
 | `src/viewer.c/.h` | all screen output of results: ASCII preview, histogram chart, history listing, operation list, Win32 side-by-side image window |
 | `src/memcheck.c/.h` | leak / heap-corruption report for `build.bat memcheck` builds |
-| `tests/test_main.c` | 87 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
+| `tests/test_main.c` | 105 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
 
 ---
 
 ## 5. Testing
 
-`.\build.bat test` (or `make test`) runs **87 tests**: normal, boundary and invalid-input
+`.\build.bat test` (or `make test`) runs **105 tests**: normal, boundary and invalid-input
 cases. They cover every example the specification requires:
 
 | Required test | Test IDs |
@@ -192,14 +195,16 @@ actual result and PASS/FAIL for every test.
 | T77 | input that ends in the middle of a dialog (EOF) makes the program exit cleanly |
 | T78–T82 | added after mutation testing: crop exactly at the border, LBP ties, redo cleared by a new operation, hand-calculated equalization, negative with maxval 15 |
 | T83 | typing `load` or running a script that loads an image in the command prompt (menu 16) also asks save / discard / cancel first |
+| T88–T95 | review fixes: nested output folders, extra P2 values rejected, overwrite question, statistics after loading, readable history, histogram CSV export, hand-checked statistics for the hypothesis tests |
+| T96–T105 | the extras beyond the specification, each hand-calculated: gamma, normalisation, erosion/dilation, unsharp masking, Gaussian noise, SSIM, BMP layout, LBP distances and uniform LBP, difference image, percentile stretch, 45° rotation canvas |
 | T84–T87 | optional extensions and run-time checks: hand-calculated bilinear resize, hand-calculated adaptive threshold (incl. the tie case), the run-time size check for every operation, batch processing of two images and a missing one through the real program |
 
 ### Mutation testing (how good are the tests?)
 
-`python tools/mutation_test.py` inserts 25 realistic bugs one at a time (off-by-one bounds, `>`
+`python tools/mutation_test.py` inserts 33 realistic bugs one at a time (off-by-one bounds, `>`
 instead of `>=`, a forgotten line, a missing normalisation, …), rebuilds and runs the tests. The
 first run found four bugs that no test detected; tests T78–T82 were written for them, and the
-current result is **25 of 25 bugs detected**, including a user-interface bug that only the
+current result is **33 of 33 bugs detected**, including a user-interface bug that only the
 end-to-end menu test T83 can see (`docs/MUTATION_TESTING.md`).
 
 ### Memory check
@@ -240,7 +245,8 @@ image content and that the program then exits normally.
 `.github/workflows/ci.yml` runs on GitHub for every push: a gcc and a clang build with all
 warnings treated as errors (`-Wall -Wextra -Wpedantic -Wshadow -Werror`), all tests,
 one experiment run and an AddressSanitizer + UndefinedBehaviorSanitizer run on Linux, and the
-MSVC `/W4 /WX` build, all tests and the debug-heap memory check on Windows. The result of each
+MSVC `/W4 /WX` build, all tests and the debug-heap memory check on Windows, and a line-coverage
+measurement (`make coverage`, gcov) whose per-file table appears in the run summary. The result of each
 commit is shown in the repository's *Actions* tab and by the badge at the top of this file.
 
 ---

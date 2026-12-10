@@ -2,6 +2,7 @@
  * history.c - Operation history lists and export.
  */
 #include "history.h"
+#include "ops.h"
 #include "util.h"
 
 #include <stdarg.h>
@@ -113,6 +114,16 @@ int history_log(History *h, const char *fmt, ...)
     return sl_push(&h->log, buf);
 }
 
+void history_describe_step(const char *command, char *buf, size_t n)
+{
+    Op op;
+    if (op_parse_line(command, &op, NULL, 0)) {
+        op_describe(&op, buf, n);
+    } else {
+        snprintf(buf, n, "%s", command);
+    }
+}
+
 int history_export(const History *h, const char *path, const char *last_saved,
                    char *err, size_t errlen)
 {
@@ -139,7 +150,12 @@ int history_export(const History *h, const char *path, const char *last_saved,
     fprintf(f, "#     imgproc --script %s\n#\n", path);
     fprintf(f, "# Readable form:\n#   Load image");
     for (i = 0; i < h->pipeline.count; i++) {
-        fprintf(f, " -> %s", h->pipeline.items[i]);
+        char step[160];
+        history_describe_step(h->pipeline.items[i], step, sizeof step);
+        fprintf(f, " -> %s", step);
+        if ((i + 1) % 3 == 0 && i + 1 < h->pipeline.count) {
+            fprintf(f, "\n#  ");
+        }
     }
     if (last_saved != NULL && *last_saved != '\0') {
         fprintf(f, " -> save");

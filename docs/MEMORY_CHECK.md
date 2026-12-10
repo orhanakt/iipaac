@@ -8,12 +8,13 @@ The full program output of each run is in `build/memcheck/*.log`.
 
 | Scenario | Result |
 |---|---|
-| tests | MEMCHECK [test_runner]: OK - 0 leaked blocks, heap intact (33.6 MB allocated in total, peak 2.8 MB) |
+| tests | MEMCHECK [test_runner]: OK - 0 leaked blocks, heap intact (35.1 MB allocated in total, peak 2.8 MB) |
 | script | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (7.8 MB allocated in total, peak 5.5 MB) |
 | failing_script | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (0.3 MB allocated in total, peak 0.3 MB) |
 | batch | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (9.6 MB allocated in total, peak 2.9 MB) |
 | experiment | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (2823.3 MB allocated in total, peak 5.0 MB) |
 | samples | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (0.4 MB allocated in total, peak 0.1 MB) |
+| gui | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (3.4 MB allocated in total, peak 1.7 MB) |
 | menu_session | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (0.2 MB allocated in total, peak 0.1 MB) |
 | menu_eof | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (0.1 MB allocated in total, peak 0.0 MB) |
 | menu_cancel | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (0.1 MB allocated in total, peak 0.0 MB) |

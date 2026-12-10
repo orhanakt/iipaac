@@ -31,9 +31,10 @@ if errorlevel 1 goto no_cl
 
 :have_cl
 cd /d "%PROJECT%"
-set MODULES=src\util.c src\image.c src\image_io.c src\transform.c src\intensity.c src\filter.c src\edge.c src\lbp.c src\noise.c src\metrics.c src\history.c src\ops.c src\session.c src\script.c src\samples.c src\experiment.c src\viewer.c src\input.c src\ui.c src\stats.c src\memcheck.c
+set MODULES=src\util.c src\image.c src\image_io.c src\transform.c src\intensity.c src\filter.c src\edge.c src\lbp.c src\noise.c src\metrics.c src\history.c src\ops.c src\session.c src\script.c src\samples.c src\experiment.c src\viewer.c src\input.c src\ui.c src\stats.c src\memcheck.c src\gui.c
 set COMMON=/nologo /std:c11 /W4 /WX /D_CRT_SECURE_NO_WARNINGS /Isrc
-set LIBS=user32.lib gdi32.lib
+rem /MANIFEST:EMBED keeps the manifest of src\gui.c (themed controls) inside the .exe
+set LIBS=user32.lib gdi32.lib comdlg32.lib comctl32.lib /link /MANIFEST:EMBED
 
 if /i "%~1"=="memcheck" goto memcheck
 if /i "%~1"=="asan" goto asan
@@ -81,7 +82,7 @@ set REPORT=docs\MEMORY_CHECK.md
 >> %REPORT% echo.
 >> %REPORT% echo ^| Scenario ^| Result ^|
 >> %REPORT% echo ^|---^|---^|
-for %%S in (tests script failing_script batch experiment samples) do call :report_line %%S %OUT%\%%S.log
+for %%S in (tests script failing_script batch experiment samples gui) do call :report_line %%S %OUT%\%%S.log
 call :report_line menu_session tests\out\menu_output.txt
 call :report_line menu_eof tests\out\menu_output_eof.txt
 call :report_line menu_cancel tests\out\menu_output_cancel.txt
@@ -159,6 +160,9 @@ echo   experiment
 if errorlevel 1 set SCENARIO_FAILED=1
 echo   samples
 %2 --generate-samples %1\samples > %1\samples.log 2>&1
+if errorlevel 1 set SCENARIO_FAILED=1
+echo   gui (the graphical interface, driven by tools\gui_check.ps1)
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\gui_check.ps1 -Exe %2 -Log %1\gui.log -Screenshot %1\gui.png > %1\gui_check.log 2>&1
 if errorlevel 1 set SCENARIO_FAILED=1
 exit /b 0
 

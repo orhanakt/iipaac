@@ -8,6 +8,7 @@
  */
 #include "edge.h"
 #include "filter.h"
+#include "gui.h"
 #include "history.h"
 #include "image.h"
 #include "image_io.h"
@@ -282,7 +283,7 @@ static void test_geometry(void)
         Image *m;
         for (i = 0; i < 16; i++) v[i] = i;
         m = make_image(4, 4, 255, v);
-        a = transform_reduce(m, 2, err, sizeof err);
+        a = transform_reduce(m, 2, REDUCE_DISCARD, err, sizeof err);
         format_pixels(a, buf, sizeof buf);
         /* (0+1+4+5)/4 = 2.5 -> 3, (2+3+6+7)/4 = 4.5 -> 5, ... (round half up) */
         record("geometry", "Reduce /2 by block averaging (hand computed)", "4x4 values 0..15",
@@ -290,8 +291,8 @@ static void test_geometry(void)
         image_free(a);
         image_free(m);
         m = sample_smooth(5, 3);
-        a = transform_reduce(m, 2, err, sizeof err);
-        b = transform_reduce(m, 4, err, sizeof err);
+        a = transform_reduce(m, 2, REDUCE_DISCARD, err, sizeof err);
+        b = transform_reduce(m, 4, REDUCE_DISCARD, err, sizeof err);
         record("geometry", "Reduce non-divisible size discards edge blocks; too-large divisor rejected",
                "5x3 by 2, then by 4", "2x1; divisor 4 > height 3 -> error",
                a && a->width == 2 && a->height == 1 && b == NULL, "%dx%d, d=4: %s",
@@ -1707,6 +1708,152 @@ static void test_extras(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* Reduction policy for sizes that are not divisible ("reduce D reject") */
+/* ------------------------------------------------------------------ */
+
+static void test_reduce_policy(void)
+{
+    char err[ERR_LEN] = "", e53[ERR_LEN] = "", buf[128];
+    {   /* the library function: same result when divisible, error otherwise */
+        int v[16], i;
+        static const int expect[4] = { 3, 5, 11, 13 };
+        Image *m, *odd = sample_smooth(5, 3), *ok, *rej, *dis, *rej_w;
+        Image *w6 = sample_smooth(6, 3);   /* width divisible by 2, height not */
+        for (i = 0; i < 16; i++) v[i] = i;
+        m = make_image(4, 4, 255, v);
+        ok = transform_reduce(m, 2, REDUCE_REJECT, err, sizeof err);
+        rej = transform_reduce(odd, 2, REDUCE_REJECT, e53, sizeof e53);
+        dis = transform_reduce(odd, 2, REDUCE_DISCARD, err, sizeof err);
+        rej_w = transform_reduce(w6, 2, REDUCE_REJECT, err, sizeof err);
+        format_pixels(ok, buf, sizeof buf);
+        record("geometry", "Reduce with policy 'reject' (hand computed)",
+               "4x4 values 0..15 by 2; 5x3 by 2; 6x3 by 2 (only the height is not divisible)",
+               "4x4: 3,5,11,13 as with discard; 5x3 and 6x3 rejected; default still gives 2x1",
+               pixels_match(ok, expect, 4) && rej == NULL && strstr(e53, "not divisible") != NULL &&
+               rej_w == NULL && dis != NULL && dis->width == 2 && dis->height == 1,
+               "4x4: %s; 5x3: %s; 6x3 %s", buf, rej == NULL ? e53 : "accepted",
+               rej_w == NULL ? "rejected" : "accepted");
+        image_free(ok); image_free(rej); image_free(dis); image_free(rej_w);
+        image_free(m); image_free(odd); image_free(w6);
+    }
+    {   /* the command language, the history and the session's failure rule */
+        Op op;
+        Session s;
+        char text[64] = "", desc[128] = "", e1[ERR_LEN] = "";
+        int parsed, bad, failed_kept, applied;
+        Image *before;
+        parsed = op_parse_line("reduce 2 REJECT", &op, err, sizeof err);
+        if (parsed) {
+            op_format(&op, text, sizeof text);
+            op_describe(&op, desc, sizeof desc);
+        }
+        bad = !op_parse_line("reduce 2 sometimes", &op, e1, sizeof e1);
+        session_init(&s);
+        session_set_image(&s, sample_smooth(5, 3), "5x3", err, sizeof err);
+        before = image_clone(s.current);
+        failed_kept = !apply_text(&s, "reduce 2 reject") && image_equal(s.current, before) &&
+                      s.history.pipeline.count == 0 && s.undo_count == 0;
+        applied = apply_text(&s, "reduce 2") && s.current->width == 2 && s.current->height == 1 &&
+                  apply_text(&s, "enlarge 2") && apply_text(&s, "reduce 2 reject") &&
+                  s.history.pipeline.count == 3 &&
+                  strcmp(s.history.pipeline.items[2], "reduce 2 reject") == 0;
+        record("geometry", "'reduce D reject' in scripts and the history",
+               "parse 'reduce 2 REJECT' and 'reduce 2 sometimes'; on 5x3: reduce 2 reject, "
+               "reduce 2, enlarge 2, reduce 2 reject",
+               "canonical 'reduce 2 reject'; bad policy rejected; failure keeps the image; "
+               "4x2 accepted",
+               parsed && strcmp(text, "reduce 2 reject") == 0 && strstr(desc, "divisible") != NULL &&
+               bad && strstr(e1, "discard") != NULL && failed_kept && applied,
+               "'%s' = %s; bad: %s; failure kept image: %s; then %s", text, desc, e1,
+               failed_kept ? "yes" : "no", applied ? "applied" : "not applied");
+        image_free(before);
+        session_free(&s);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Graphical interface: the operation form (portable part of gui.c)     */
+/* ------------------------------------------------------------------ */
+
+static void test_gui_form(void)
+{
+    char err[ERR_LEN] = "", buf[160] = "";
+    {   /* every operation: one box per parameter, and its example values work */
+        char labels[GUI_MAX_PARAMS][GUI_LABEL_LEN], rot[GUI_MAX_PARAMS][GUI_LABEL_LEN];
+        Image *src = sample_scene(96, 80);
+        int i, wrong_count = 0, wrong_default = 0, nrot;
+        for (i = 0; i < OP_COUNT; i++) {
+            const OpInfo *info = op_info((OpType)i);
+            char defaults[64], *tok[GUI_MAX_PARAMS + 1], text[128], want[128];
+            const char *texts[GUI_MAX_PARAMS + 1];
+            int n = gui_param_labels((OpType)i, labels, GUI_MAX_PARAMS), k, ntok;
+            Op op;
+            Image *out = NULL;
+            if (n != info->max_params || n > GUI_MAX_PARAMS) {
+                wrong_count++;
+            }
+            snprintf(defaults, sizeof defaults, "%s", gui_default_params((OpType)i));
+            snprintf(want, sizeof want, "%s%s%s", info->name, defaults[0] ? " " : "", defaults);
+            ntok = util_tokenize(defaults, tok, GUI_MAX_PARAMS + 1);
+            for (k = 0; k < ntok; k++) texts[k] = tok[k];
+            if (gui_build_op((OpType)i, texts, ntok, &op, err, sizeof err)) {
+                op_format(&op, text, sizeof text);
+                out = op_apply(src, &op, err, sizeof err);
+                if (out == NULL || strcmp(text, want) != 0) wrong_default++;
+            } else {
+                wrong_default++;
+            }
+            if (out == NULL && strlen(buf) + strlen(info->name) + 2 < sizeof buf) {
+                strcat(buf, info->name);
+                strcat(buf, " ");
+            }
+            image_free(out);
+        }
+        nrot = gui_param_labels(OP_ROTATE_ANY, rot, GUI_MAX_PARAMS);
+        gui_param_labels(OP_CONTRAST, labels, GUI_MAX_PARAMS);
+        record("gui", "GUI form: parameter boxes and example values of every operation",
+               "all 28 operations; usages 'DEG [EXPAND 0|1] [FILL]' and '[LOW% HIGH%]'; examples on 96x80",
+               "boxes = max parameters; DEG / EXPAND 0|1 / FILL; LOW% / HIGH%; every example applies",
+               wrong_count == 0 && wrong_default == 0 && nrot == 3 && strcmp(rot[0], "DEG") == 0 &&
+               strcmp(rot[1], "EXPAND 0|1") == 0 && strcmp(rot[2], "FILL") == 0 &&
+               strcmp(labels[0], "LOW%") == 0 && strcmp(labels[1], "HIGH%") == 0,
+               "%d box-count errors, %d example errors %s; rotate_any: %s / %s / %s", wrong_count,
+               wrong_default, buf, nrot > 0 ? rot[0] : "-", nrot > 1 ? rot[1] : "-", nrot > 2 ? rot[2] : "-");
+        image_free(src);
+    }
+    {   /* the boxes become exactly the Op a script line gives */
+        static const char *const med[1] = { " 5 " }, *const none[2] = { "", "" }, *const gap[2] = { "", "98" };
+        static const char *const crop[4] = { "1", "2", "", "" }, *const bad[1] = { "abc" };
+        static const char *const red[2] = { "2", "reject" };
+        Op a, b;
+        char e_gap[ERR_LEN] = "", e_crop[ERR_LEN] = "", e_bad[ERR_LEN] = "", red_text[64] = "";
+        int same, empty_ok, gap_err, crop_err, bad_err, red_ok, platform;
+        same = gui_build_op(OP_MEDIAN, med, 1, &a, err, sizeof err) && op_parse_line("median 5", &b, err, sizeof err) &&
+               a.type == b.type && a.nparams == b.nparams && a.p[0] == b.p[0];
+        empty_ok = gui_build_op(OP_CONTRAST, none, 2, &a, err, sizeof err) && a.nparams == 0;
+        gap_err = !gui_build_op(OP_CONTRAST, gap, 2, &a, e_gap, sizeof e_gap) &&
+                  strstr(e_gap, "parameter 1 (LOW%) is empty") != NULL;
+        crop_err = !gui_build_op(OP_CROP, crop, 4, &a, e_crop, sizeof e_crop) &&
+                   strstr(e_crop, "usage: crop X Y W H") != NULL;
+        bad_err = !gui_build_op(OP_MEDIAN, bad, 1, &a, e_bad, sizeof e_bad) && strstr(e_bad, "integer") != NULL;
+        red_ok = gui_build_op(OP_REDUCE, red, 2, &a, err, sizeof err);
+        if (red_ok) op_format(&a, red_text, sizeof red_text);
+#ifdef _WIN32
+        platform = gui_available() == 1;
+#else
+        platform = gui_available() == 0 && gui_run(NULL) == 2;   /* no window outside Windows */
+#endif
+        record("gui", "GUI form: boxes give the same operation as a script line",
+               "median ' 5 '; contrast with both boxes empty; contrast '' '98'; crop 1 2 '' ''; median abc; "
+               "reduce 2 reject",
+               "= 'median 5'; no parameters; gap reported; usage shown; integer error; 'reduce 2 reject'",
+               same && empty_ok && gap_err && crop_err && bad_err && strcmp(red_text, "reduce 2 reject") == 0 && platform,
+               "gap: %s | crop: %s | abc: %s | %s | GUI on this platform: %s", e_gap, e_crop, e_bad, red_text,
+               gui_available() ? "yes" : "no");
+    }
+}
+
+/* ------------------------------------------------------------------ */
 
 static void write_markdown(const char *path, int passed)
 {
@@ -1724,14 +1871,20 @@ static void write_markdown(const char *path, int passed)
     fprintf(f, "|---|---|---|---|---|---|---|\n");
     for (i = 0; i < g_count; i++) {
         TestResult *r = &g_results[i];
-        char actual[220];
+        char *cells[4];
         size_t j;
-        snprintf(actual, sizeof actual, "%s", r->actual);
-        for (j = 0; actual[j]; j++) {
-            if (actual[j] == '|') actual[j] = '/';
+        int c;
+        cells[0] = r->name;
+        cells[1] = r->input;
+        cells[2] = r->expected;
+        cells[3] = r->actual;
+        for (c = 0; c < 4; c++) {          /* '|' would end a Markdown table cell */
+            for (j = 0; cells[c][j]; j++) {
+                if (cells[c][j] == '|') cells[c][j] = '/';
+            }
         }
         fprintf(f, "| T%02d | %s | %s | %s | %s | %s | %s |\n", i + 1, r->category, r->name, r->input,
-                r->expected, actual, r->pass ? "PASS" : "**FAIL**");
+                r->expected, r->actual, r->pass ? "PASS" : "**FAIL**");
     }
     fclose(f);
     printf("Markdown report written to %s\n", path);
@@ -1779,6 +1932,8 @@ int main(int argc, char **argv)
     test_extensions();
     test_review_fixes();
     test_extras();
+    test_reduce_policy();
+    test_gui_form();
     for (i = 0; i < g_count; i++) {
         passed += g_results[i].pass;
     }

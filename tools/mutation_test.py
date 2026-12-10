@@ -12,7 +12,9 @@ Usage (from the project root, Windows with Visual Studio Build Tools):
     python tools/mutation_test.py               # writes docs/MUTATION_TESTING.md
 
 Both imgproc.exe and test_runner.exe are rebuilt for every mutant, so the
-end-to-end menu tests take part as well.
+end-to-end menu tests take part as well. For mutants in src/gui.c the
+graphical interface is also driven by tools/gui_check.ps1, because the window
+code can only be tested by running the window.
 """
 import json
 import os
@@ -107,6 +109,20 @@ MUTANTS = [
     ("M33", "src/history.c", "history export writes commands instead of readable descriptions",
      "        history_describe_step(h->pipeline.items[i], step, sizeof step);\n        fprintf(f, \" -> %s\", step);",
      "        (void)step;\n        fprintf(f, \" -> %s\", h->pipeline.items[i]);"),
+    ("M34", "src/transform.c", "'reduce D reject' checks only the width",
+     "    if (policy == REDUCE_REJECT && (src->width % divisor != 0 || src->height % divisor != 0)) {",
+     "    if (policy == REDUCE_REJECT && src->width % divisor != 0) {"),
+    ("M35", "src/ops.c", "the word 'reject' is read as the default policy (discard)",
+     "                op->p[i] = REDUCE_REJECT;", "                op->p[i] = REDUCE_DISCARD;"),
+    ("M36", "src/gui.c", "GUI form: an empty box before a filled one is not reported",
+     "        if (vals[i][0] == '\\0') {\n            char labels", "        if (0) {\n            char labels"),
+    ("M37", "src/gui.c", "GUI: closing the window drops unsaved changes without asking",
+     "        if (g == NULL || gui_confirm_discard(g)) {", "        if (1) {"),
+    ("M38", "src/gui.c", "GUI: the Undo button calls redo",
+     "        if (session_undo(&g->s, label, sizeof label, err, sizeof err)) {",
+     "        if (session_redo(&g->s, label, sizeof label, err, sizeof err)) {"),
+    ("M39", "src/gui.c", "GUI: Save replaces an existing file without asking",
+     "    if (!util_file_exists(path)) {", "    if (1) {"),
 ]
 # Note: "PSNR returns 10*log10(MAX^2/0)" instead of the explicit infinity is
 # NOT a useful mutant: in IEEE arithmetic it also yields +infinity, so no test
@@ -115,7 +131,7 @@ MUTANTS = [
 MODULES = [
     "util", "image", "image_io", "transform", "intensity", "filter", "edge", "lbp", "noise",
     "metrics", "history", "ops", "session", "script", "samples", "experiment", "viewer", "input",
-    "ui", "stats", "memcheck",
+    "ui", "stats", "memcheck", "gui",
 ]
 
 
@@ -145,8 +161,8 @@ def build_and_test(work, vcvars):
     sources = " ".join(f"src\\{m}.c" for m in MODULES)
     flags = "/nologo /std:c11 /O2 /D_CRT_SECURE_NO_WARNINGS /Isrc"
     cmd = (f'call "{vcvars}" >nul 2>nul && cd /d "{work}" && mkdir app test && '
-           f'cl {flags} {sources} src\\main.c /Foapp\\ /Fe:imgproc.exe user32.lib gdi32.lib >build.log 2>&1 && '
-           f'cl {flags} {sources} tests\\test_main.c /Fotest\\ /Fe:test_runner.exe user32.lib gdi32.lib '
+           f'cl {flags} {sources} src\\main.c /Foapp\\ /Fe:imgproc.exe user32.lib gdi32.lib /link /MANIFEST:EMBED >build.log 2>&1 && '
+           f'cl {flags} {sources} tests\\test_main.c /Fotest\\ /Fe:test_runner.exe user32.lib gdi32.lib /link /MANIFEST:EMBED '
            f'>>build.log 2>&1 && .\\test_runner.exe --imgproc .\\imgproc.exe > run.log 2>&1')
     subprocess.run(cmd, shell=True, cwd=work)
     log = os.path.join(work, "run.log")
@@ -160,6 +176,18 @@ def build_and_test(work, vcvars):
     return {"failed": fails, "total": int(total.group(1)) if total else 0}
 
 
+def gui_check(work):
+    """Drive the mutated program's GUI with tools/gui_check.ps1; True if it passes."""
+    script = os.path.join(PROJECT, "tools", "gui_check.ps1")
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+                            "-Exe", os.path.join(work, "imgproc.exe"), "-WorkDir", work, "-Screenshot", ""],
+                           capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        return False
+    return r.returncode == 0
+
+
 def main():
     vcvars = find_vcvars()
     work = os.path.join(tempfile.gettempdir(), "imgproc_mutation")
@@ -168,7 +196,9 @@ def main():
     base = build_and_test(work, vcvars)
     if base is None or base["failed"]:
         sys.exit(f"error: the unmodified project does not pass its tests: {base}")
-    print(f"baseline: all {base['total']} tests pass")
+    if not gui_check(work):
+        sys.exit("error: the unmodified project does not pass tools/gui_check.ps1")
+    print(f"baseline: all {base['total']} tests and the GUI check pass")
     for mid, path, desc, old, new in MUTANTS:
         copy_project(work)
         p = os.path.join(work, path)
@@ -180,6 +210,8 @@ def main():
         open(p, "w", encoding="utf-8", newline="\n").write(text.replace(old, new))
         r = build_and_test(work, vcvars)
         fails = None if r is None else r["failed"]
+        if fails is not None and path == "src/gui.c" and not gui_check(work):
+            fails.append("GUI check")
         print(f"{mid}: {desc}: {'BUILD FAILED' if fails is None else (', '.join(fails) or 'NOT CAUGHT')}")
         results.append((mid, path, desc, fails))
     shutil.rmtree(work, ignore_errors=True)
@@ -190,7 +222,9 @@ def main():
         f.write("# Mutation testing\n\n")
         f.write("Generated by `python tools/mutation_test.py`. Each mutant is one deliberate, realistic "
                 "bug inserted into a copy of the code; the test suite is then built and run. A mutant is "
-                "*caught* when at least one test fails (all tests, including the end-to-end menu tests).\n\n")
+                "*caught* when at least one test fails (all tests, including the end-to-end menu tests). "
+                "Mutants in `src/gui.c` are also run through `tools/gui_check.ps1`, which drives the "
+                "graphical interface; *GUI check* in the last column means that check failed.\n\n")
         f.write(f"**{caught} of {len(results)} mutants caught.**\n\n")
         f.write("| Mutant | File | Bug | Failing tests |\n|---|---|---|---|\n")
         for mid, path, desc, fails in results:

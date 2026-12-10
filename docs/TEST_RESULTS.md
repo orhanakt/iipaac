@@ -2,7 +2,7 @@
 
 Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is an actual result produced by running the implementation.
 
-**105 of 105 tests passed.**
+**109 of 109 tests passed.**
 
 | ID | Category | Test | Input | Expected | Actual | Result |
 |---|---|---|---|---|---|---|
@@ -57,7 +57,7 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T49 | edge | Constant image has no edges (Sobel, Prewitt, Canny) | 6x6 all 90 | all outputs 0 | max 0 0 0 | PASS |
 | T50 | edge | Prewitt with threshold gives a binary edge map | step, T=100 | only 0/255; x=3,4 edges | x3=255 x1=0 | PASS |
 | T51 | edge | Canny rejects low >= high threshold | low 40, high 20 | error | Canny low threshold (40) must be below the high threshold (20) | PASS |
-| T52 | edge | Canny on a step: one-pixel-thin vertical edge | 32x16 step 0|200 | exactly one edge pixel per row | thin=1 | PASS |
+| T52 | edge | Canny on a step: one-pixel-thin vertical edge | 32x16 step 0/200 | exactly one edge pixel per row | thin=1 | PASS |
 | T53 | edge | Canny hysteresis keeps a weak chain linked to a strong edge | strong (1,2) + 6 weak pixels in a chain, isolated weak pair | 7 edge pixels incl. far end (7,2); isolated pair dropped | chain kept=1 total=7 far-end=1 isolated=0 | PASS |
 | T54 | LBP | Hand-calculated LBP code | [90 20 60; 10 50 80; 30 70 40] | bits 1,0,1,1,0,1,0,0 (TL..L) = 180 | code = 180 | PASS |
 | T55 | LBP | LBP image border = 0, histogram excludes border | same 3x3 | centre 180, borders 0, 1 pixel counted, hist[180]=1 | centre=180 used=1 | PASS |
@@ -104,10 +104,14 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T96 | extra | [ext] Gamma correction, hand-calculated | [0 64 255], gamma 2 and 0.5; gamma 0 | 0,16,255 and 0,128,255; gamma 0 rejected | gamma 2: 16, gamma 0.5: 128 | PASS |
 | T97 | extra | [ext] Normalisation of a maxval-15 image to 0..255 | [0 5 15], maxval 15 | 0,85,255 with maxval 255 | maxval 255 | PASS |
 | T98 | extra | [ext] Dilation and erosion (3x3) | 5x5 zeros with centre 90 | dilation: 3x3 block of 90; erosion of that: the single impulse; erosion of the impulse: all 0 | block=1 closing=1 | PASS |
-| T99 | extra | [ext] Unsharp masking, hand-calculated | 8x3 step 50|150, K=3, sigma 1, amount 1 | x=3: 23, x=4: 177, far pixels unchanged; constant image unchanged | x=3: 23, x=4: 177 | PASS |
-| T100 | extra | [ext] Gaussian noise | 64x64 constant 128, sigma 20, seed 5 (twice); sigma 0 | mean difference ~0 (|m| < 1.5), sd ~20 (18.5..21.5), same seed same noise, sigma 0 = no change | mean 0.503, sd 19.649 | PASS |
+| T99 | extra | [ext] Unsharp masking, hand-calculated | 8x3 step 50/150, K=3, sigma 1, amount 1 | x=3: 23, x=4: 177, far pixels unchanged; constant image unchanged | x=3: 23, x=4: 177 | PASS |
+| T100 | extra | [ext] Gaussian noise | 64x64 constant 128, sigma 20, seed 5 (twice); sigma 0 | mean difference ~0 (/m/ < 1.5), sd ~20 (18.5..21.5), same seed same noise, sigma 0 = no change | mean 0.503, sd 19.649 | PASS |
 | T101 | extra | [ext] SSIM, hand-calculated | 16x16 constant 100 vs constant 110 | (22000 + 6.5025) / (22100 + 6.5025) = 0.9954764 | SSIM 0.9954764 | PASS |
 | T102 | extra | [ext] BMP export file layout | 3x2 [10 20 30; 40 50 60] | BM, size 1086, offset 1078, 3x2, 8 bits; rows stored bottom-up and padded: 40 50 60 0 10 20 30 0 | 1086 bytes, first stored row 40 50 60 | PASS |
 | T103 | extra | [ext] LBP chi-square / intersection distances and uniform LBP image | histograms all in bin 0 vs bin 1; hand 3x3 (code 180) and flat 3x3 (code 255) | L1 2, chi-square 2, 1-intersection 1, self 0; uniform: 180 -> 9 (shown 252), 255 -> 8 (224) | chi2 2.000, uniform codes 252 and 224 | PASS |
-| T104 | extra | [ext] Difference image and percentile contrast stretch | |[10 200] - [20 100]| x1 and x2; values 0..99 stretched between the 10% and 90% percentiles | 10,100 and 20,200; size mismatch rejected; 0->0, 9->0, 49->128, 89->255, 99->255 | 49 -> 128, 89 -> 255 | PASS |
+| T104 | extra | [ext] Difference image and percentile contrast stretch | /[10 200] - [20 100]/ x1 and x2; values 0..99 stretched between the 10% and 90% percentiles | 10,100 and 20,200; size mismatch rejected; 0->0, 9->0, 49->128, 89->255, 99->255 | 49 -> 128, 89 -> 255 | PASS |
 | T105 | extra | [ext] Rotation by 45 degrees: canvas size | 10x10, expand 1 and expand 0 | ceil(10 cos45 + 10 sin45) = 15 -> 15x15; without expanding 10x10 | 15x15 and 10x10 | PASS |
+| T106 | geometry | Reduce with policy 'reject' (hand computed) | 4x4 values 0..15 by 2; 5x3 by 2; 6x3 by 2 (only the height is not divisible) | 4x4: 3,5,11,13 as with discard; 5x3 and 6x3 rejected; default still gives 2x1 | 4x4: 3,5,11,13; 5x3: the image size 5x3 is not divisible by 2 (policy 'reject'; 'reduce 2' discards the incomplete edge blocks instead); 6x3 rejected | PASS |
+| T107 | geometry | 'reduce D reject' in scripts and the history | parse 'reduce 2 REJECT' and 'reduce 2 sometimes'; on 5x3: reduce 2 reject, reduce 2, enlarge 2, reduce 2 reject | canonical 'reduce 2 reject'; bad policy rejected; failure keeps the image; 4x2 accepted | 'reduce 2 reject' = reduction /2 (block average, size must be divisible); bad: reduce policy must be 'discard' or 'reject' (got 'sometimes'); failure kept image: yes; then applied | PASS |
+| T108 | gui | GUI form: parameter boxes and example values of every operation | all 28 operations; usages 'DEG [EXPAND 0/1] [FILL]' and '[LOW% HIGH%]'; examples on 96x80 | boxes = max parameters; DEG / EXPAND 0/1 / FILL; LOW% / HIGH%; every example applies | 0 box-count errors, 0 example errors ; rotate_any: DEG / EXPAND 0/1 / FILL | PASS |
+| T109 | gui | GUI form: boxes give the same operation as a script line | median ' 5 '; contrast with both boxes empty; contrast '' '98'; crop 1 2 '' ''; median abc; reduce 2 reject | = 'median 5'; no parameters; gap reported; usage shown; integer error; 'reduce 2 reject' | gap: parameter 1 (LOW%) is empty: fill it in or also clear the boxes after it / crop: wrong number of parameters; usage: crop X Y W H / abc: parameter 1 of 'median' must be an integer (got 'abc'); us | PASS |

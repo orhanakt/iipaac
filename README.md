@@ -5,7 +5,8 @@
 CS3005 Term Project 1. A console application that loads grayscale PGM images, applies a
 sequence of image-processing operations (with undo/redo), analyses them, and saves the
 results. It includes the required noise-removal experiment and an automated test suite.
-All algorithms are implemented in plain C99/C11 with no external libraries.
+On Windows the same operations are also available in an optional graphical interface
+(`imgproc --gui`). All algorithms are implemented in plain C99/C11 with no external libraries.
 
 ---
 
@@ -30,7 +31,8 @@ make experiment
 
 **Dependencies:** a C compiler and the C standard library (`-lm`). Charts only: Python 3
 with matplotlib (`tools/plot_results.py`). On Windows the optional
-graphical viewer uses `user32`/`gdi32`, which are part of Windows. Nothing else.
+graphical viewer and graphical interface use `user32`, `gdi32`, `comdlg32` and `comctl32`, which
+are part of Windows. Nothing else.
 
 ---
 
@@ -39,6 +41,7 @@ graphical viewer uses `user32`/`gdi32`, which are part of Windows. Nothing else.
 ```powershell
 .\imgproc.exe                                   # interactive menu
 .\imgproc.exe data\scene.pgm                    # menu with an image preloaded
+.\imgproc.exe --gui data\scene.pgm              # graphical interface (Windows)
 .\imgproc.exe --generate-samples data           # (re)create the sample images
 .\imgproc.exe --script scripts\demo_pipeline.txt
 .\imgproc.exe --batch scripts\batch_denoise.txt output\batch data\smooth.pgm data\edges.pgm data\texture.pgm
@@ -78,6 +81,37 @@ Choice: 2   ->  result.pgm, P2
 Choice: 0
 ```
 
+### Graphical interface (Windows, optional)
+
+```powershell
+.\imgproc.exe --gui                  # empty window: File > Open (Ctrl+O)
+.\imgproc.exe --gui data\scene.pgm   # with an image loaded
+```
+
+![imgproc graphical interface](docs/images/gui_main_window.png)
+
+* **Left:** choose a category and an operation. The parameter boxes are labelled from the
+  operation's usage text and filled with example values. **Apply** (or Enter, or a double click)
+  runs the operation.
+* **Centre:** original and current result side by side (scaled to fit, zoom shown), and below
+  them the histogram (bars: current result, orange line: original; bar height ∝ √count, so a
+  single dominant bin cannot hide the rest).
+* **Right:** the replayable pipeline (`1. median filter, 3x3 [median 3]` …) and the full session
+  log.
+* **Bottom:** the result of the last action (green: OK, red: failed, image unchanged) and a status
+  bar with both sizes, min/max/mean/std.dev/median/entropy, undo/redo depth and the unsaved flag
+  (also a `*` in the title).
+* **Toolbar and menu:** Open, Save as (P2, P5 or BMP export), Undo (Ctrl+Z), Redo (Ctrl+Y),
+  Restore original, Export history.
+
+The GUI is only a shell: it contains no image processing. The parameter boxes go through the same
+parser as script lines (`op_parse_tokens`), and every button calls the same session functions as
+the menu (`session_apply`, `session_undo`, `session_redo`, `session_reset`, `session_load`,
+`session_save`, `history_export`). The menu's rules are kept: unsaved changes trigger
+*save / discard / cancel* before opening another image or closing, an existing file is replaced
+only after asking, and a failed operation leaves the image unchanged. On Linux and macOS `--gui`
+prints an error and the console menu is the interface. Design: `docs/DESIGN.md` §10.
+
 ### Command prompt / scripts
 Menu option 16 and script files use the same command language: one command per line,
 `#` starts a comment.
@@ -93,7 +127,7 @@ Menu option 16 and script files use the same command language: one command per l
 
 | Operations | Syntax |
 |---|---|
-| geometry | `enlarge F` · `reduce D` · `resize W H` · `rotate 90\|180\|270` · `rotate_any DEG [EXPAND] [FILL]` · `flip h\|v` · `crop X Y W H` |
+| geometry | `enlarge F` · `reduce D [discard\|reject]` · `resize W H` · `rotate 90\|180\|270` · `rotate_any DEG [EXPAND] [FILL]` · `flip h\|v` · `crop X Y W H` |
 | intensity | `negative` · `brightness OFF` · `contrast [LOW% HIGH%]` · `gamma G` · `threshold T` · `otsu` · `adaptive K C` · `equalize` · `normalize` |
 | filters | `mean K` · `gaussian K SIGMA` · `median K` · `erode K` · `dilate K` · `unsharp K SIGMA AMOUNT` |
 | edges | `sobel [T]` · `prewitt [T]` · `canny SIGMA LOW HIGH` |
@@ -112,7 +146,7 @@ path and the output directory.
 | **Image structure** | `Image { width, height, maxval, unsigned char *pixels }`, row-major, one `malloc`'d block (`src/image.h`). |
 | **Size limits / overflow** | width, height ≤ 65535 and width·height ≤ 10⁸ are checked *before* allocation (`image_size_ok`); all products are computed in `size_t`/`unsigned long long`. |
 | **maxval < 255** | The declared range is **preserved**: every operation clamps to `[0, maxval]`. Histograms always have 256 bins over 0–255; value `v` goes to bin `round(v·255/maxval)`. The `normalize` operation rescales to 0–255 explicitly. |
-| **Reduction** | Block averaging with rounding. **Incomplete edge blocks are discarded**: result is ⌊w/d⌋ × ⌊h/d⌋; `d` larger than the width or height is rejected. |
+| **Reduction** | Block averaging with rounding. Both options of the specification are available: by default **incomplete edge blocks are discarded** (`reduce D`, result ⌊w/d⌋ × ⌊h/d⌋); `reduce D reject` instead **rejects** a divisor that does not divide both width and height, with an error message and the image unchanged. In both cases `d` larger than the width or height is rejected. |
 | **Boundary policy** | **Replication** (clamp to the nearest border pixel) for every neighbourhood operation: mean, Gaussian, median, erosion/dilation, adaptive threshold, Sobel/Prewitt/Canny gradients. Works for images smaller than the window (even 1×1). |
 | **No in-place filtering** | Every filter reads from the unchanged source and writes a newly allocated image (the mean filter's separable pass uses its own buffer). Test T42 verifies this. |
 | **Intensity formulas** | negative `M−v`; brightness `clamp(v+o)`; contrast `(v−min)·M/(max−min)`, unchanged if `max = min`; threshold `v ≥ T → M`; equalization `round((cdf(v)−cdf_min)/(N−cdf_min)·M)`, unchanged if `N = cdf_min`. No division by zero is possible. |
@@ -136,6 +170,7 @@ User interaction, core processing and file handling live in separate modules:
 |---|---|
 | `src/main.c` | command-line options, starts the right mode |
 | `src/ui.c/.h` | interactive menus (**user interaction**) |
+| `src/gui.c/.h` | optional graphical interface (Windows, Win32 API): a shell around the session and the operation table; its form helpers are portable and tested |
 | `src/input.c/.h` | validated console input: numbers in range, y/n, end of input |
 | `src/image_io.c/.h` | PGM P2/P5 load/save, BMP export, histogram CSV (**file handling**) |
 | `src/image.c/.h` | `Image` structure, allocation, copy, clamping |
@@ -153,15 +188,16 @@ User interaction, core processing and file handling live in separate modules:
 | `src/experiment.c/.h` | required experiment and Canny study |
 | `src/stats.c/.h` | mean, standard deviation, Student-t confidence interval, hypothesis verdict |
 | `src/samples.c/.h` | deterministic sample-image generator |
-| `src/viewer.c/.h` | all screen output of results: ASCII preview, histogram chart, history listing, operation list, Win32 side-by-side image window |
+| `src/viewer.c/.h` | all screen output of results: ASCII preview, histogram chart, history listing, operation list, Win32 side-by-side image window, image drawing shared with the GUI |
 | `src/memcheck.c/.h` | leak / heap-corruption report for `build.bat memcheck` builds |
-| `tests/test_main.c` | 105 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
+| `tests/test_main.c` | 109 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
+| `tools/gui_check.ps1` | drives the graphical interface automatically (see §5) |
 
 ---
 
 ## 5. Testing
 
-`.\build.bat test` (or `make test`) runs **105 tests**: normal, boundary and invalid-input
+`.\build.bat test` (or `make test`) runs **109 tests**: normal, boundary and invalid-input
 cases. They cover every example the specification requires:
 
 | Required test | Test IDs |
@@ -198,14 +234,19 @@ actual result and PASS/FAIL for every test.
 | T88–T95 | review fixes: nested output folders, extra P2 values rejected, overwrite question, statistics after loading, readable history, histogram CSV export, hand-checked statistics for the hypothesis tests |
 | T96–T105 | the extras beyond the specification, each hand-calculated: gamma, normalisation, erosion/dilation, unsharp masking, Gaussian noise, SSIM, BMP layout, LBP distances and uniform LBP, difference image, percentile stretch, 45° rotation canvas |
 | T84–T87 | optional extensions and run-time checks: hand-calculated bilinear resize, hand-calculated adaptive threshold (incl. the tie case), the run-time size check for every operation, batch processing of two images and a missing one through the real program |
+| T106–T107 | `reduce D reject`: hand example (same result as discard when divisible), non-divisible width or height rejected, parsing and canonical form, a failed reject leaves image, pipeline and undo stack unchanged |
+| T108–T109 | the GUI's operation form: every operation gets one box per parameter and its example values apply; the boxes give exactly the operation a script line gives (empty optional boxes, a gap, a missing parameter, a non-number) |
 
 ### Mutation testing (how good are the tests?)
 
-`python tools/mutation_test.py` inserts 33 realistic bugs one at a time (off-by-one bounds, `>`
+`python tools/mutation_test.py` inserts 39 realistic bugs one at a time (off-by-one bounds, `>`
 instead of `>=`, a forgotten line, a missing normalisation, …), rebuilds and runs the tests. The
 first run found four bugs that no test detected; tests T78–T82 were written for them, and the
-current result is **33 of 33 bugs detected**, including a user-interface bug that only the
-end-to-end menu test T83 can see (`docs/MUTATION_TESTING.md`).
+current result is **39 of 39 bugs detected**, including a user-interface bug that only the
+end-to-end menu test T83 can see and three window bugs in the GUI (no question before closing
+with unsaved changes, Undo calling redo, overwriting without asking) that only
+`tools/gui_check.ps1` can see; the tool runs that check for every mutant in `src/gui.c`
+(`docs/MUTATION_TESTING.md`).
 
 ### Memory check
 
@@ -218,7 +259,8 @@ verified, not only claimed:
 
 builds debug versions with the MSVC debug heap (`src/memcheck.c`) and runs every program mode:
 all tests, a script, a script that stops with an error, batch mode with a missing input, the
-full experiment, sample generation, and the two menu sessions. At exit each run reports leaked
+full experiment, sample generation, the menu sessions, and the graphical interface (driven by
+`tools/gui_check.ps1`). At exit each run reports leaked
 blocks and checks the guard bytes around every block for buffer overruns. The result table is
 written to `docs/MEMORY_CHECK.md`; all scenarios report **0 leaked blocks, heap intact**.
 
@@ -240,12 +282,34 @@ starts `imgproc.exe` through its menu, opens the original-vs-current window, cap
 `docs/images/viewer_original_vs_current.png`, closes it and checks that the window really shows
 image content and that the program then exits normally.
 
+### Graphical interface check (Windows)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\gui_check.ps1
+```
+
+starts `imgproc --gui data/scene.pgm` and operates the window the way a user would, by sending the
+controls the same messages a click sends (the controls are found by their IDs from `src/gui.c`):
+
+1. median 3 → contrast → Sobel → threshold 60 through the form, then Undo;
+2. `crop 500 0 10 10` and `reduce 3 reject` must fail and leave image, pipeline and statistics
+   unchanged; an empty required box is reported;
+3. Restore original, then Undo (the reset is undoable);
+4. screenshot `docs/images/gui_main_window.png`, which must show image content;
+5. closing must ask about the unsaved changes (Cancel keeps the window);
+6. Save through the real Save dialog; the file must be **byte-identical** to the same pipeline
+   run with `imgproc --script`; saving again to the same file must ask before overwriting;
+7. closing now needs no question, and the program must exit with code 0.
+
+`build.bat memcheck` runs the same check against the debug-heap build (scenario `gui`).
+
 ### Continuous integration
 
 `.github/workflows/ci.yml` runs on GitHub for every push: a gcc and a clang build with all
 warnings treated as errors (`-Wall -Wextra -Wpedantic -Wshadow -Werror`), all tests,
 one experiment run and an AddressSanitizer + UndefinedBehaviorSanitizer run on Linux, and the
-MSVC `/W4 /WX` build, all tests and the debug-heap memory check on Windows, and a line-coverage
+MSVC `/W4 /WX` build, all tests and the debug-heap memory check (including the GUI check) on
+Windows, the Win32 GUI code cross-compiled with MinGW gcc (warnings as errors), and a line-coverage
 measurement (`make coverage`, gcov) whose per-file table appears in the run summary. The result of each
 commit is shown in the repository's *Actions* tab and by the badge at the top of this file.
 
@@ -309,6 +373,7 @@ supported at every density. Best configuration: median 3×3 at 5%, median 5×5 a
 | Adaptive thresholding | `adaptive K C` (plus Otsu automatic threshold) | T85 (hand-calculated), T39 (Otsu) |
 | Batch processing from an operation script | `--script`, `--batch`, menu 16/19 | T70, T76 (scripts), T87 (batch through the real program) |
 | Graphical viewer | ASCII preview everywhere; Win32 window with original/current side by side | `tools/viewer_check.ps1` (screenshot in `docs/images/`) |
+| Graphical interface (§1: "a graphical interface is optional") | `imgproc --gui`, `src/gui.c` | `tools/gui_check.ps1`, T108–T109, memcheck scenario `gui`, mutants M36–M39 |
 | Rotation-invariant LBP | `lbp ri`, plus uniform (riu2) LBP and χ²/intersection distances | T56, T58 |
 
 Additional extras: multi-level undo **and redo**, undoable reset, replayable history,
@@ -321,7 +386,8 @@ statistics (median, entropy), ASCII histogram, sample-image generator.
 ## 8. Design document and demonstration practice
 
 * `docs/DESIGN.md` — module map, data structures, memory ownership rules, step-by-step traces
-  of a menu action, a script line, undo and loading, and every algorithm.
+  of a menu action, a script line, undo and loading, every algorithm, and the graphical
+  interface (§10).
 * `docs/LIVE_TASK_PRACTICE.md` — explain/trace questions with answers, eight small modification
   tasks and a bug-hunting exercise for the individual demonstration.
 

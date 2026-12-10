@@ -12,14 +12,14 @@ CPPFLAGS = -Isrc
 LDLIBS   = -lm
 
 ifeq ($(OS),Windows_NT)
-    LDLIBS += -luser32 -lgdi32
+    LDLIBS += -luser32 -lgdi32 -lcomdlg32 -lcomctl32
     EXE = .exe
 endif
 
 MODULES = src/util.c src/image.c src/image_io.c src/transform.c src/intensity.c \
           src/filter.c src/edge.c src/lbp.c src/noise.c src/metrics.c src/history.c \
           src/ops.c src/session.c src/script.c src/samples.c src/experiment.c \
-          src/viewer.c src/input.c src/ui.c src/stats.c src/memcheck.c
+          src/viewer.c src/input.c src/ui.c src/stats.c src/memcheck.c src/gui.c
 OBJS    = $(MODULES:.c=.o)
 HEADERS = $(wildcard src/*.h)
 

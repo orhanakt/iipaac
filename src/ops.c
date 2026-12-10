@@ -17,7 +17,7 @@
 /* Order must match the OpType enumeration. */
 static const OpInfo OP_TABLE[OP_COUNT] = {
     { "enlarge",    1, 1, "i",     "FACTOR",            "geometry",  "nearest-neighbour enlargement by an integer factor (1..16)" },
-    { "reduce",     1, 1, "i",     "DIVISOR",           "geometry",  "block-averaging reduction (incomplete edge blocks discarded)" },
+    { "reduce",     1, 2, "ir",    "DIVISOR [discard|reject]", "geometry", "block averaging; non-divisible size: discard edge blocks (default) or reject" },
     { "resize",     2, 2, "ii",    "WIDTH HEIGHT",      "geometry",  "[ext] bilinear resize to any size" },
     { "rotate",     1, 1, "i",     "90|180|270",        "geometry",  "rotate clockwise by a multiple of 90 degrees" },
     { "rotate_any", 1, 3, "dii",   "DEG [EXPAND 0|1] [FILL]", "geometry", "[ext] arbitrary-angle rotation, bilinear interpolation" },
@@ -125,6 +125,15 @@ int op_parse_tokens(char **tokens, int ntok, Op *op, char *err, size_t errlen)
                 set_error(err, errlen, "LBP mode must be basic, ri or uniform (got '%s')", tok);
                 return 0;
             }
+        } else if (kind == 'r') {
+            if (util_streq_nocase(tok, "discard")) {
+                op->p[i] = REDUCE_DISCARD;
+            } else if (util_streq_nocase(tok, "reject")) {
+                op->p[i] = REDUCE_REJECT;
+            } else {
+                set_error(err, errlen, "reduce policy must be 'discard' or 'reject' (got '%s')", tok);
+                return 0;
+            }
         } else if (kind == 'i') {
             long v;
             if (!util_parse_int(tok, &v) || v < -1000000L || v > 1000000L) {
@@ -193,6 +202,8 @@ void op_format(const Op *op, char *buf, size_t n)
             snprintf(part, sizeof part, " %s", op->p[i] != 0.0 ? "h" : "v");
         } else if (kind == 'l') {
             snprintf(part, sizeof part, " %s", lbp_mode_name((LbpMode)(int)op->p[i]));
+        } else if (kind == 'r') {
+            snprintf(part, sizeof part, " %s", op->p[i] != 0.0 ? "reject" : "discard");
         } else if (kind == 'i') {
             snprintf(part, sizeof part, " %ld", (long)op->p[i]);
         } else {
@@ -216,7 +227,10 @@ void op_describe(const Op *op, char *buf, size_t n)
     int k = as_int(p[0]);
     switch (op->type) {
     case OP_ENLARGE: snprintf(buf, n, "enlargement x%d (nearest neighbour)", k); break;
-    case OP_REDUCE: snprintf(buf, n, "reduction /%d (block average)", k); break;
+    case OP_REDUCE:
+        snprintf(buf, n, "reduction /%d (block average%s)", k,
+                 op->nparams > 1 && p[1] != 0.0 ? ", size must be divisible" : "");
+        break;
     case OP_RESIZE: snprintf(buf, n, "bilinear resize to %dx%d", k, as_int(p[1])); break;
     case OP_ROTATE: snprintf(buf, n, "rotation by %d degrees", k); break;
     case OP_ROTATE_ANY: snprintf(buf, n, "rotation by %.4g degrees (bilinear)", p[0]); break;
@@ -319,7 +333,9 @@ Image *op_apply(const Image *src, const Op *op, char *err, size_t errlen)
     case OP_ENLARGE:
         return transform_enlarge(src, as_int(p[0]), err, errlen);
     case OP_REDUCE:
-        return transform_reduce(src, as_int(p[0]), err, errlen);
+        return transform_reduce(src, as_int(p[0]),
+                                op->nparams > 1 && p[1] != 0.0 ? REDUCE_REJECT : REDUCE_DISCARD,
+                                err, errlen);
     case OP_RESIZE:
         return transform_resize_bilinear(src, as_int(p[0]), as_int(p[1]), err, errlen);
     case OP_ROTATE:

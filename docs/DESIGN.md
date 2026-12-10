@@ -12,7 +12,7 @@ instructions see `README.md`; for practice tasks see `docs/LIVE_TASK_PRACTICE.md
 
 ```
                  ┌──────────────────────────── main.c ────────────────────────────┐
-                 │  command-line options → interactive menu, script, batch,        │
+                 │  command-line options → interactive menu, GUI, script, batch,   │
                  │  experiment, sample generation                                  │
                  └────────┬───────────────────────┬───────────────────────┬────────┘
    USER INTERACTION       │                       │                       │
@@ -20,6 +20,7 @@ instructions see `README.md`; for practice tasks see `docs/LIVE_TASK_PRACTICE.md
                  │ ui.c     menus  │     │ script.c command │    │ experiment.c    │
                  │ input.c  input  │────►│ language, batch  │    │ stats.c samples │
                  │ viewer.c display│     └────────┬─────────┘    └────────┬────────┘
+                 │ gui.c   (--gui) │              │                       │
                  └────────┬────────┘              │                       │
    SESSION                │      ┌────────────────▼──────────┐            │
                  ┌────────▼──────▼──┐   ┌─────────────────┐   │            │
@@ -51,6 +52,9 @@ Rules the structure follows (all required by the specification):
   `grep -n "printf(" src/...` — only `snprintf` (into a string) and `fprintf` (into a file) appear.
   Each processing function takes a `const Image *` and returns a new image or a number, so it can
   be tested without the menu (`tests/test_main.c` does exactly that).
+* `gui.c` (Windows only, `imgproc --gui`) is a third front end: a window with the same
+  operations. It contains no processing and calls the same session functions and the same
+  parser as the menu and scripts (§10).
 * `experiment.c` is a *driver* like `script.c`: it runs processing functions, writes its result
   files and prints its progress. It contains no image-processing algorithm itself.
 * **File handling** for images is only in `image_io.c`. The history and experiment modules write
@@ -76,7 +80,8 @@ Rules the structure follows (all required by the specification):
 | `experiment.c` | `filter`, `edge`, `noise`, `metrics`, `stats`, `image_io`, `util` |
 | `samples.c` | `noise`, `image_io`, `util` |
 | `ui.c` | `input` and everything it offers in its menus |
-| `main.c` | `ui`, `script`, `session`, `experiment`, `samples`, `memcheck`, `util` |
+| `gui.c` | `session`, `ops`, `history`, `image_io`, `intensity` (histogram, statistics), `viewer` (image drawing), `util` |
+| `main.c` | `ui`, `gui`, `script`, `session`, `experiment`, `samples`, `memcheck`, `util` |
 
 There are no cycles: lower layers never include higher ones.
 
@@ -177,6 +182,7 @@ every allocation follows one of these rules:
 * Size arithmetic happens **before** allocation: `image_size_ok` rejects sizes whose product
   would overflow or exceed the limit, so `calloc` is never called with a wrapped-around size.
 * The user interface prints the message and keeps going; nothing calls `exit()` on an error.
+  The GUI shows the same message in its message line (red for errors).
 * Writing never destroys a file by accident: every menu dialog that writes a file asks before
   replacing an existing one (`confirm_overwrite` in `ui.c`, test T90). Scripts and batch jobs
   overwrite without asking, because replaying a history must reproduce its outputs.
@@ -266,7 +272,7 @@ N = number of pixels, k = neighbourhood size, M = `maxval`.
 | Operation | Method | Cost |
 |---|---|---|
 | `transform_enlarge` | nearest neighbour: `dst(x,y) = src(x/f, y/f)` (integer division) | O(N f²) |
-| `transform_reduce` | average of each d×d block, rounded `(sum + d²/2) / d²`; incomplete edge blocks discarded → ⌊w/d⌋×⌊h/d⌋ | O(N) |
+| `transform_reduce` | average of each d×d block, rounded `(sum + d²/2) / d²`. `REDUCE_DISCARD` (default): incomplete edge blocks discarded → ⌊w/d⌋×⌊h/d⌋; `REDUCE_REJECT` (`reduce D reject`): error unless d divides w and h | O(N) |
 | `transform_rotate` | index mapping; 90° clockwise: `dst(h−1−y, x) = src(x, y)`, width and height swap | O(N) |
 | `transform_flip` | `dst(w−1−x, y)` (horizontal) or `dst(x, h−1−y)` (vertical) | O(N) |
 | `transform_crop` | validate, then `memcpy` each row | O(w·h) |
@@ -355,7 +361,9 @@ A hypothesis is "supported" only when the whole interval is on the predicted sid
 |---|---|---|
 | Keep the file's `maxval` | rescale everything to 0..255 on load | saving and reloading never changes pixels; nothing is hidden from the user. `normalize` is available when 0..255 is wanted |
 | Replicate borders | reflect, zero padding | zero padding darkens borders; replication is simple, works for 1×1 images, and is used consistently by every filter and edge detector |
-| Discard incomplete blocks in `reduce` | reject non-divisible divisors | every divisor up to the image size works; the lost border (< d pixels) is documented |
+| Discard incomplete blocks in `reduce` by default, `reject` on request | only one of the two | the specification names both options. Discarding makes every divisor up to the image size work (the lost border is < d pixels); `reject` is for users who must not lose any pixel. The policy is a second parameter (`reduce 3 reject`), so scripts and the history record it |
+| GUI with the plain Win32 API | a toolkit (GTK, Qt) | no external library (a requirement); only Windows has a built-in window system API in C. Linux keeps the console menu |
+| GUI form fills a token list for `op_parse_tokens` | build `Op` structures in the GUI | one parser for menu, scripts and GUI: the GUI cannot accept a value a script would reject, and its pipeline replays as a script (checked byte for byte by `tools/gui_check.ps1`) |
 | Every operation returns a new image | modify in place | a failed operation cannot damage the current image; undo becomes a pointer swap; in-place filtering would read already filtered values |
 | One operation table (`ops.c`) | separate code for menu and scripts | the history is guaranteed to be replayable, and adding an operation means one table row + one `case` |
 | Undo entries store the pipeline | recompute the pipeline on undo | simple and always correct, also for reset and redo |
@@ -368,7 +376,9 @@ A hypothesis is "supported" only when the whole interval is on the predicted sid
 
 * 16-bit PGM (`maxval > 255`) and colour images are rejected with a message, not supported.
 * The median filter is O(k⁴) per pixel: large windows (11×11 and up) on big images are slow.
-* The graphical viewer exists only on Windows (the ASCII preview works everywhere).
+* The graphical viewer and the graphical interface exist only on Windows (the ASCII preview and
+  the console menu work everywhere). The GUI uses the ANSI ("A") Windows functions like the rest of
+  the program uses `fopen`, so file names must be representable in the Windows code page.
 * In scripts, `#` starts a comment, so file names containing `#` cannot be used there.
 * AddressSanitizer is not installed on the development machine; locally, leaks and buffer
   overruns are checked with the debug heap (`build.bat memcheck`). The gcc and clang builds
@@ -379,10 +389,120 @@ A hypothesis is "supported" only when the whole interval is on the predicted sid
 
 | What | Where | How to regenerate |
 |---|---|---|
-| 105 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
-| Memory: 0 leaks in every program mode | `docs/MEMORY_CHECK.md` | `build.bat memcheck` |
-| Test-suite strength: 33 deliberate bugs, all detected | `docs/MUTATION_TESTING.md` | `python tools/mutation_test.py` |
+| 109 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
+| Memory: 0 leaks in every program mode, including the GUI | `docs/MEMORY_CHECK.md` | `build.bat memcheck` |
+| Test-suite strength: 39 deliberate bugs, all detected | `docs/MUTATION_TESTING.md` | `python tools/mutation_test.py` |
 | Graphical viewer shows both images, program exits normally | `docs/images/viewer_original_vs_current.png` | `powershell -File tools\viewer_check.ps1` |
+| GUI: operations, undo, failures, unsaved-changes and overwrite questions, save = script result | `docs/images/gui_main_window.png` | `powershell -File tools\gui_check.ps1` |
 | gcc/clang/MSVC builds without warnings, sanitizers, tests | GitHub *Actions* tab | `.github/workflows/ci.yml` (every push) |
 | Line coverage of all tests, per file | run summary of the CI *Line coverage* job | `make coverage` (Linux/MinGW with gcc) |
 | Experiment raw data, statistics, charts | `results/` | `imgproc --experiment results`, `python tools/plot_results.py` |
+
+---
+
+## 10. Graphical interface (`src/gui.c`, optional, Windows)
+
+The specification says a graphical interface is optional and does not replace any required
+functionality. `imgproc --gui [IMAGE]` opens one; the console menu is unchanged and remains the
+reference interface (and the only one on Linux/macOS, where `--gui` prints an error).
+
+### 10.1 What is on the screen, and what each part calls
+
+```
+ [Open...][Save as...][Undo][Redo][Restore original][Export history...]     File / Edit menus
+ Category  v       +- Original --------+ +- Current result --+     Pipeline (replayable)
+ Operation list    |                   | |                   |     0. Load image (scene.pgm)
+ description       +-------------------+ +-------------------+     1. median filter, 3x3 [median 3]
+ PARAM 1 [    ]    +- Histogram: bars = current, line = original -+ Session log
+ PARAM 2 [    ]    |                                              | 1. load data/scene.pgm ...
+ [    Apply    ]   +----------------------------------------------+
+ OK: median 3  (320x240 -> 320x240, 3.05 ms)                      <- message line
+ Original 320x240 | Current 320x240, maxval 255: min .. max .. mean .. | undo 1, redo 0 | ...
+```
+
+| Part | Calls (existing code) |
+|---|---|
+| Category list | built from `op_info(i)->category` in table order, so a new operation appears automatically |
+| Parameter boxes | labels from `gui_param_labels` (the usage text), example values from `gui_default_params` |
+| Apply / Enter / double click | `gui_build_op` → `op_parse_tokens` → `session_apply` |
+| Undo, Redo, Restore original | `session_undo`, `session_redo`, `session_reset` |
+| Open | `gui_confirm_discard`, file dialog, `session_load` |
+| Save as | file dialog, `gui_confirm_overwrite`, `session_save` (P2/P5) or `bmp_save` |
+| Export history | `history_export` (same call as menu 13) |
+| Image panes | `viewer_dib_make`, `viewer_dib_paint` (shared with the viewer window) |
+| Histogram | `histogram_compute` for both images; bar height ∝ √count |
+| Pipeline / log lists | `History.pipeline` (described with `history_describe_step`) and `History.log` |
+| Status bar | `image_stats` of the current image, `undo_count`, `redo_count`, `dirty` |
+
+`gui.c` has two parts. The **form helpers** (`gui_param_labels`, `gui_default_params`,
+`gui_build_op`) contain no Windows code and are tested on every platform (T108, T109). The
+**Win32 shell** below `#ifdef _WIN32` creates the window and the controls and handles messages.
+
+### 10.2 The menu's rules, kept in the GUI
+
+| Rule | Console (`ui.c`) | GUI (`gui.c`) |
+|---|---|---|
+| Unsaved changes are never lost silently | `confirm_discard`: [s]ave / [d]iscard / [c]ancel | `gui_confirm_discard`: Yes = save / No = discard / Cancel, before Open and on closing the window |
+| An existing file is replaced only after asking | `confirm_overwrite` | `gui_confirm_overwrite` (the Save dialog's own overwrite prompt is switched off, so the rule is ours) |
+| A failed operation changes nothing | "FAILED … The current image was not changed." | the same text in the message line, in red |
+| A BMP export does not count as saving | "the image is still marked unsaved as PGM" | the same |
+| The history is replayable | `history_export` | the same call; the pipeline list shows the commands in brackets |
+
+### 10.3 Trace: choosing "median", K = 3, pressing Apply
+
+1. Choosing the category sends `CBN_SELCHANGE` → `gui_fill_operations` lists the operations whose
+   `category` is "filter" and remembers the `OpType` of each row in `g->shown[]`.
+2. Choosing `median K` sends `LBN_SELCHANGE` → `gui_select_operation`: one box (label "K") is
+   shown with the example value "3"; the other boxes are hidden.
+3. Apply sends `WM_COMMAND(ID_APPLY)` → `gui_command` → `gui_apply` reads the visible boxes →
+   `gui_build_op(OP_MEDIAN, {"3"}, 1, …)` builds the tokens `median 3` and calls
+   `op_parse_tokens`, **the function that parses script lines**, which gives `Op{OP_MEDIAN, 1, {3}}`.
+4. `session_apply` — from here exactly §5.1 step 4.
+5. `set_message` shows "OK: median 3 (…)"; `gui_refresh` rebuilds both display bitmaps and
+   histograms, refills the pipeline and log lists, enables Undo, disables Redo, adds `*` to the
+   title and rewrites the status bar; `InvalidateRect` makes Windows send `WM_PAINT`, which draws
+   panes and histogram into an off-screen bitmap and copies it to the window (no flicker).
+
+An empty box before a filled one ("LOW% empty, HIGH% = 98") is reported by `gui_build_op`;
+everything else (wrong count, not a number) is reported by `op_parse_tokens` with the same text a
+script gets.
+
+### 10.4 Trace: closing the window with unsaved changes
+
+`WM_CLOSE` → `gui_confirm_discard`: while the image is dirty a Yes/No/Cancel box is shown. *No*
+returns 1, *Cancel* returns 0 (the window stays, "Close cancelled"), *Yes* calls `gui_save` and
+asks again if the image is still unsaved (Save dialog cancelled, BMP export, write error). On 1,
+`DestroyWindow` → `WM_DESTROY` → `PostQuitMessage` → `GetMessage` returns 0, the message loop in
+`gui_run` ends, and `gui_run` frees everything.
+
+### 10.5 Memory and resources
+
+* The one `Session` lives in `gui_run`'s `Gui` structure (on its stack) and is freed with
+  `session_free` after the message loop — the same ownership rules as the menu (§3).
+* The two `ViewerDib` display copies are freed and rebuilt in every `gui_refresh` and freed at the
+  end. Brushes, pens and the off-screen bitmap are created and deleted inside each paint; the two
+  fonts are deleted at the end; the controls and the menu are destroyed with the window.
+* `build.bat memcheck` runs the GUI check against the debug-heap build: 0 leaked blocks.
+
+### 10.6 How it is tested
+
+* **T108, T109** (all platforms): every operation gets one box per parameter and its example
+  values apply; boxes give exactly the `Op` of the equivalent script line.
+* **`tools/gui_check.ps1`** (Windows): operates the real window by sending its controls the
+  messages a click sends (controls are found by the IDs in the enum at the top of the Win32 part).
+  It applies operations, undoes, checks two failing operations, resets and undoes the reset,
+  takes a screenshot, answers the unsaved-changes and overwrite questions, saves through the real
+  Save dialog and compares the file byte for byte with `imgproc --script` running the same
+  pipeline, then checks exit code 0. README §5 lists the steps.
+* **Mutation testing**: M36–M39 change `gui.c`; `tools/mutation_test.py` runs the GUI check for
+  them, and all are detected.
+* **CI**: MSVC `/W4 /WX` and the memcheck GUI scenario on Windows; MinGW gcc
+  `-Wall -Wextra -Wpedantic -Werror` compiles the Win32 code on Linux; gcc/clang compile the
+  portable part on Linux.
+
+### 10.7 Adding an operation
+
+One table row and one `case` (§7) are still all the menu-independent code needs; the GUI lists the
+new operation automatically. If it has required parameters, also add example values to
+`GUI_DEFAULTS` in `gui.c` — otherwise T108 fails, because the form would offer the operation with
+empty required boxes.

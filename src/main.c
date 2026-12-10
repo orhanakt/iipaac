@@ -4,6 +4,7 @@
  *
  *   imgproc                               interactive menu
  *   imgproc IMAGE.pgm                     interactive, image preloaded
+ *   imgproc --gui [IMAGE.pgm]             graphical interface (Windows)
  *   imgproc --script FILE                 run an operation script
  *   imgproc --batch SCRIPT OUTDIR IMG...  apply a script to many images
  *   imgproc --experiment [OUTDIR] [IMG...] noise-removal experiment
@@ -12,6 +13,7 @@
  *   imgproc --ops | --help | --version
  */
 #include "experiment.h"
+#include "gui.h"
 #include "samples.h"
 #include "script.h"
 #include "session.h"
@@ -30,6 +32,7 @@ static void print_usage(const char *prog)
     printf("Usage:\n");
     printf("  %s                                 start the interactive menu\n", prog);
     printf("  %s IMAGE.pgm                       interactive menu with IMAGE loaded\n", prog);
+    printf("  %s --gui [IMAGE.pgm]               graphical interface (Windows only)\n", prog);
     printf("  %s --script FILE                   run an operation script\n", prog);
     printf("  %s --batch SCRIPT OUTDIR IMG...    apply SCRIPT to every image\n", prog);
     printf("  %s --experiment [OUTDIR] [IMG...]  salt-and-pepper filter experiment\n", prog);
@@ -68,6 +71,19 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "--version") == 0) {
         printf("imgproc %s\n", IMGPROC_VERSION);
         return 0;
+    }
+    if (strcmp(argv[1], "--gui") == 0) {
+        int rc;
+        if (!gui_available()) {
+            fprintf(stderr, "error: the graphical interface needs Windows; "
+                            "start %s without options for the console menu\n", prog);
+            return 2;
+        }
+        rc = gui_run(argc > 2 ? argv[2] : NULL);
+        if (rc != 0) {
+            fprintf(stderr, "error: the main window could not be created\n");
+        }
+        return rc;
     }
     if (strcmp(argv[1], "--ops") == 0) {
         command_print_help();

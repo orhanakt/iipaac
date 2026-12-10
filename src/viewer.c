@@ -162,21 +162,21 @@ typedef struct {
     const Image *img[2];
     const char *title[2];
     int count;
-    BITMAPINFO *bmi[2];
-    unsigned char *bits[2];
+    ViewerDib dib[2];
 } ViewerData;
 
-static BITMAPINFO *make_bitmap(const Image *img, unsigned char **bits_out)
+int viewer_dib_make(ViewerDib *d, const Image *img)
 {
     BITMAPINFO *bmi;
-    unsigned char *bits;
     int stride = (img->width + 3) & ~3, x, y, i;
+    memset(d, 0, sizeof *d);
     bmi = (BITMAPINFO *)calloc(1, sizeof(BITMAPINFOHEADER) + 256 * sizeof(RGBQUAD));
-    bits = (unsigned char *)calloc((size_t)stride * (size_t)img->height, 1);
-    if (bmi == NULL || bits == NULL) {
+    d->bits = (unsigned char *)calloc((size_t)stride * (size_t)img->height, 1);
+    if (bmi == NULL || d->bits == NULL) {
         free(bmi);
-        free(bits);
-        return NULL;
+        free(d->bits);
+        d->bits = NULL;
+        return 0;
     }
     bmi->bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bmi->bmiHeader.biWidth = img->width;
@@ -186,6 +186,7 @@ static BITMAPINFO *make_bitmap(const Image *img, unsigned char **bits_out)
     bmi->bmiHeader.biCompression = BI_RGB;
     bmi->bmiHeader.biClrUsed = 256;
     for (i = 0; i < 256; i++) {
+        /* gray palette: value v of an image with maxval M is shown as v*255/M */
         BYTE g = (BYTE)(i > img->maxval ? 255 : (i * 255 + img->maxval / 2) / img->maxval);
         bmi->bmiColors[i].rgbRed = g;
         bmi->bmiColors[i].rgbGreen = g;
@@ -194,11 +195,41 @@ static BITMAPINFO *make_bitmap(const Image *img, unsigned char **bits_out)
     }
     for (y = 0; y < img->height; y++) {
         for (x = 0; x < img->width; x++) {
-            bits[(size_t)y * stride + x] = IMG_AT(img, x, y);
+            d->bits[(size_t)y * stride + x] = IMG_AT(img, x, y);
         }
     }
-    *bits_out = bits;
-    return bmi;
+    d->info = bmi;
+    d->width = img->width;
+    d->height = img->height;
+    return 1;
+}
+
+void viewer_dib_free(ViewerDib *d)
+{
+    free(d->info);
+    free(d->bits);
+    memset(d, 0, sizeof *d);
+}
+
+double viewer_dib_paint(const ViewerDib *d, void *hdc, int x, int y, int w, int h)
+{
+    double scale, scale_h;
+    int dw, dh;
+    if (d->info == NULL || w < 1 || h < 1) {
+        return 0.0;
+    }
+    scale = (double)w / d->width;
+    scale_h = (double)h / d->height;
+    if (scale_h < scale) scale = scale_h;
+    dw = (int)(d->width * scale);
+    dh = (int)(d->height * scale);
+    if (dw < 1) dw = 1;
+    if (dh < 1) dh = 1;
+    /* COLORONCOLOR = nearest neighbour: enlarged pixels stay sharp squares */
+    SetStretchBltMode((HDC)hdc, COLORONCOLOR);
+    StretchDIBits((HDC)hdc, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, 0, 0, d->width, d->height,
+                  d->bits, (const BITMAPINFO *)d->info, DIB_RGB_COLORS, SRCCOPY);
+    return scale;
 }
 
 static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -228,25 +259,13 @@ static LRESULT CALLBACK viewer_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (vd != NULL && vd->count > 0) {
             pane_w = (rc.right - rc.left) / vd->count;
             pane_h = (rc.bottom - rc.top) - label_h;
-            SetStretchBltMode(hdc, COLORONCOLOR);
             SetBkMode(hdc, TRANSPARENT);
             SetTextColor(hdc, RGB(255, 255, 255));
             for (i = 0; i < vd->count; i++) {
                 const Image *img = vd->img[i];
-                double scale = (double)(pane_w - 10) / img->width;
-                double scale_h = (double)(pane_h - 10) / img->height;
-                int dw, dh, dx, dy;
                 char label[256];
-                if (scale_h < scale) scale = scale_h;
-                if (scale <= 0.0) scale = 0.01;
-                dw = (int)(img->width * scale);
-                dh = (int)(img->height * scale);
-                if (dw < 1) dw = 1;
-                if (dh < 1) dh = 1;
-                dx = i * pane_w + (pane_w - dw) / 2;
-                dy = label_h + (pane_h - dh) / 2;
-                StretchDIBits(hdc, dx, dy, dw, dh, 0, 0, img->width, img->height,
-                              vd->bits[i], vd->bmi[i], DIB_RGB_COLORS, SRCCOPY);
+                double scale = viewer_dib_paint(&vd->dib[i], hdc, i * pane_w + 5, label_h + 5,
+                                                pane_w - 10, pane_h - 10);
                 snprintf(label, sizeof label, "%s  (%dx%d, maxval %d, zoom %.0f%%)",
                          vd->title[i] ? vd->title[i] : "", img->width, img->height,
                          img->maxval, scale * 100.0);
@@ -295,8 +314,7 @@ int viewer_window(const Image *left, const char *left_title,
         vd.count = 2;
     }
     for (i = 0; i < vd.count; i++) {
-        vd.bmi[i] = make_bitmap(vd.img[i], &vd.bits[i]);
-        if (vd.bmi[i] == NULL) {
+        if (!viewer_dib_make(&vd.dib[i], vd.img[i])) {
             ok = 0;
         }
         total_w += vd.img[i]->width + 20;
@@ -349,8 +367,7 @@ int viewer_window(const Image *left, const char *left_title,
         }
     }
     for (i = 0; i < vd.count; i++) {
-        free(vd.bmi[i]);
-        free(vd.bits[i]);
+        viewer_dib_free(&vd.dib[i]);
     }
     return ok;
 }

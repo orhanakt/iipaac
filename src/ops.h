@@ -35,7 +35,8 @@ typedef struct {
     const char *name;        /* command keyword                         */
     int min_params;
     int max_params;
-    const char *kinds;       /* per parameter: i=int d=real f=h|v l=lbp mode */
+    const char *kinds;       /* per parameter: i=int d=real f=h|v l=lbp mode
+                                r=reduce policy (discard|reject) */
     const char *usage;      /* parameter syntax                        */
     const char *category;    /* menu group                              */
     const char *description; /* one-line explanation                    */

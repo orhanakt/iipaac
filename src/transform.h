@@ -14,10 +14,19 @@
 /* Nearest-neighbour enlargement by an integer factor 1..16. */
 Image *transform_enlarge(const Image *src, int factor, char *err, size_t errlen);
 
+/* What reduce does when width or height is not divisible by the divisor
+ * (the two options named in the specification). */
+typedef enum {
+    REDUCE_DISCARD = 0,   /* default: drop the incomplete edge blocks   */
+    REDUCE_REJECT = 1     /* refuse the divisor with an error message   */
+} ReducePolicy;
+
 /* Block-averaging reduction by an integer divisor.
- * Policy: incomplete edge blocks are DISCARDED, the result is
- * floor(w/d) x floor(h/d). The divisor must not exceed width or height. */
-Image *transform_reduce(const Image *src, int divisor, char *err, size_t errlen);
+ * REDUCE_DISCARD: incomplete edge blocks are discarded, the result is
+ * floor(w/d) x floor(h/d). REDUCE_REJECT: w and h must be multiples of d.
+ * In both cases the divisor must not exceed width or height. */
+Image *transform_reduce(const Image *src, int divisor, ReducePolicy policy,
+                        char *err, size_t errlen);
 
 /* Extension: bilinear resize to an arbitrary size. */
 Image *transform_resize_bilinear(const Image *src, int new_w, int new_h,

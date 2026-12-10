@@ -52,7 +52,8 @@ Image *transform_enlarge(const Image *src, int factor, char *err, size_t errlen)
     return dst;
 }
 
-Image *transform_reduce(const Image *src, int divisor, char *err, size_t errlen)
+Image *transform_reduce(const Image *src, int divisor, ReducePolicy policy,
+                        char *err, size_t errlen)
 {
     Image *dst;
     int nw, nh, x, y, i, j;
@@ -66,7 +67,13 @@ Image *transform_reduce(const Image *src, int divisor, char *err, size_t errlen)
                   divisor, src->width, src->height);
         return NULL;
     }
-    nw = src->width / divisor;   /* incomplete edge blocks are discarded */
+    if (policy == REDUCE_REJECT && (src->width % divisor != 0 || src->height % divisor != 0)) {
+        set_error(err, errlen, "the image size %dx%d is not divisible by %d (policy 'reject'; "
+                  "'reduce %d' discards the incomplete edge blocks instead)",
+                  src->width, src->height, divisor, divisor);
+        return NULL;
+    }
+    nw = src->width / divisor;   /* REDUCE_DISCARD: incomplete edge blocks are dropped */
     nh = src->height / divisor;
     dst = alloc_or_error(nw, nh, src->maxval, err, errlen);
     if (dst == NULL) {

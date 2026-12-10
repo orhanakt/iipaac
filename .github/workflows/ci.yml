@@ -4,7 +4,9 @@
 #
 #   Linux  / gcc   : warnings are errors, all tests, experiment, ASan + UBSan
 #   Linux  / clang : warnings are errors, all tests
-#   Windows / MSVC : /W4 /WX build, all tests, debug-heap memory check
+#   Windows / MSVC : /W4 /WX build, all tests, debug-heap memory check of every
+#                    program mode, including the GUI driven by tools/gui_check.ps1
+#   Windows / MinGW: the Win32 GUI code cross-compiled with gcc, warnings as errors
 #   Coverage       : line coverage of all tests (gcov), shown in the run summary
 name: build-and-test
 
@@ -50,6 +52,16 @@ jobs:
             build/coverage/coverage.md
             build/coverage/gcov.txt
 
+  mingw-gui:
+    name: Windows GUI code / MinGW gcc (cross-compiled)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the MinGW-w64 cross-compiler
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: Build both Windows programs (incl. the Win32 GUI) with gcc, all warnings as errors
+        run: make OS=Windows_NT CC=x86_64-w64-mingw32-gcc CFLAGS="-std=c99 -Wall -Wextra -Wpedantic -Wshadow -Werror -O2"
+
   linux-clang:
     name: Linux / clang
     runs-on: ubuntu-latest
@@ -68,9 +80,13 @@ jobs:
       - name: Build with MSVC (/W4 /WX) and run all tests
         shell: cmd
         run: build.bat test
-      - name: Memory check with the debug heap (all program modes)
+      - name: Memory check with the debug heap (all program modes, including the GUI check)
         shell: cmd
         run: build.bat memcheck
+      - name: Show the GUI check's output
+        if: always()
+        shell: cmd
+        run: type build\memcheck\gui_check.log
       - name: Keep the test and memory reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -80,3 +96,4 @@ jobs:
             docs/TEST_RESULTS.md
             docs/MEMORY_CHECK.md
             build/memcheck/*.log
+            build/memcheck/gui.png

@@ -35,4 +35,24 @@ void viewer_history(const History *h);
 /* Print the list of operations (optionally only one category). */
 void viewer_op_catalog(const char *category);
 
+#ifdef _WIN32
+/* Windows only: an 8-bit device-independent bitmap (DIB) copy of an image,
+ * made once and painted many times. Shared by the viewer window and the
+ * graphical interface (gui.c), so both draw images with the same code. */
+typedef struct {
+    void *info;              /* BITMAPINFO with a 256-entry gray palette */
+    unsigned char *bits;     /* rows padded to a multiple of 4 bytes      */
+    int width, height;
+} ViewerDib;
+
+/* Fill d from img (d is cleared first). 1 on success, 0 if out of memory. */
+int viewer_dib_make(ViewerDib *d, const Image *img);
+void viewer_dib_free(ViewerDib *d);
+
+/* Paint d scaled to fit inside the rectangle (x, y, w, h) of the device
+ * context `hdc` (an HDC), centred and keeping the aspect ratio. Returns the
+ * zoom factor used (1.0 = 100%), 0 if nothing was painted. */
+double viewer_dib_paint(const ViewerDib *d, void *hdc, int x, int y, int w, int h);
+#endif
+
 #endif

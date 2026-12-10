@@ -9,8 +9,9 @@ the other explains or repairs it, then swap.
 Useful while practising:
 
 ```powershell
-.\build.bat test        # build both programs and run all 105 tests
+.\build.bat test        # build both programs and run all 109 tests
 .\imgproc.exe           # interactive menu
+.\imgproc.exe --gui data\scene.pgm   # graphical interface (Windows)
 git diff                # what you changed
 git checkout -- src     # throw away your practice changes
 ```
@@ -120,6 +121,60 @@ Clockwise from top-left: 10, 60, 70, 40, 50, 30, 90, 20 compared with 40 →
 Check with a 3×3 PGM file and the `lbp` / `lbp ri` operations.
 </details>
 
+### Graphical interface and the reduction policy
+
+<details><summary>A13. The GUI contains no image-processing code. Which functions run, in order,
+when the user selects "median", leaves K = 3 and presses Apply?</summary>
+
+`gui_command` (`WM_COMMAND`, `ID_APPLY`) → `gui_apply` reads the visible parameter boxes →
+`gui_build_op` makes the tokens `median 3` → `op_parse_tokens` (the script parser) →
+`session_apply` → `op_apply` → `filter_median`. Then `gui_refresh` redraws everything from the
+session. DESIGN.md §10.3.
+</details>
+
+<details><summary>A14. `tools/gui_check.ps1` saves the GUI result and finds it byte-identical to
+`imgproc --script` with the same operations. Why must that be so?</summary>
+
+Both build the same `Op` with the same parser (`op_parse_tokens`), apply it with the same
+`session_apply`, and save with the same `pgm_save`. The GUI has no second implementation of
+anything, so there is nothing that could differ. If it computed an operation itself, the check
+would be the first to notice.
+</details>
+
+<details><summary>A15. The user closes the window with unsaved changes, chooses Yes (save), then
+cancels the Save dialog. What happens, and why?</summary>
+
+`WM_CLOSE` → `gui_confirm_discard`. Yes → `gui_save`, which returns 0 because the dialog was
+cancelled; the image is still dirty, so the `while` loop asks again. Only No (discard) or a
+successful PGM save lets the window close; Cancel keeps it open. This is the console's
+`confirm_discard` rule (save / discard / cancel), mutant M37 removes it.
+</details>
+
+<details><summary>A16. Who owns which memory in the GUI, and how do we know nothing leaks?</summary>
+
+One `Session` inside the `Gui` structure on `gui_run`'s stack, freed with `session_free` after the
+message loop. The two `ViewerDib` display copies are rebuilt in every `gui_refresh` (old ones freed
+first) and freed at the end; GDI brushes, pens and the off-screen bitmap are deleted in the same
+paint that creates them. `build.bat memcheck` runs the GUI through `tools/gui_check.ps1` with the
+debug heap: scenario `gui`, 0 leaked blocks.
+</details>
+
+<details><summary>A17. Why does the GUI histogram use bar heights proportional to √count?</summary>
+
+After Sobel most pixels are 0, so one bin holds ~20 000 pixels and all others a few hundred. With a
+linear scale every other bar would be under one pixel high. √count keeps the order of the bars but
+makes small bins visible. The scale is written in the histogram caption.
+</details>
+
+<details><summary>A18. `reduce 3 reject` on a 320×240 image, and `reduce 3` on the same image: what
+happens in each case?</summary>
+
+240 is divisible by 3 but 320 is not (320 = 3·106 + 2). `reduce 3 reject` fails in
+`transform_reduce` with "the image size 320x240 is not divisible by 3" before allocating anything;
+the session keeps the image. `reduce 3` (discard, the default) gives 106×80: the last two columns
+are dropped. Tests T106, T107; mutants M34, M35.
+</details>
+
 ---
 
 ## Part B — Trace (follow the code, then check with the program)
@@ -138,6 +193,12 @@ you run anything. Then check by running it, adding a temporary `printf`, or usin
 5. **`canny 1.4 10 25` on `data/scene.pgm`**: name the five stages and the buffer each one writes.
    Then run `mkdir out` and `canny_stages 1.4 10 25 out/c` in the command prompt (menu 16) and
    open the five files.
+6. **GUI: Apply `median 3`, `negative`, then click Undo.** Which message does the Undo button send,
+   which `case` handles it, and what does `gui_refresh` change on the screen (lists, buttons,
+   title, status bar)? Check with `imgproc --gui data/scene.pgm`.
+7. **GUI: select `contrast`, leave LOW% empty and type 98 into HIGH%.** Which function reports the
+   problem, with which text? Then fill in only LOW% = 2: which function reports it now? (Hint: the
+   second one is the same message a script line `contrast 2` gets.)
 
 ---
 
@@ -158,6 +219,9 @@ an existing test: then you must explain *why* it fails and update its expected v
   `input_int("  Choice: ", 0, 11, …)`).
 * Done when: `solarize 128` works in the command prompt (menu 16), appears in the history, and a
   new test with a 4-pixel hand example passes.
+* Run all tests: T108 now fails. Why? (The GUI lists the new operation automatically, but its
+  required parameter T has no example value.) Add `[OP_SOLARIZE] = "128"` to `GUI_DEFAULTS` in
+  `gui.c`, then check the operation in `imgproc --gui`.
 
 ### C2. Change the boundary policy to reflection
 Reflection: index −1 becomes 1, index w becomes w−2 (the border pixel is not repeated).
@@ -173,11 +237,16 @@ Reflection: index −1 becomes 1, index w becomes w−2 (the border pixel is not
 * Expected: T53 fails. Look at the chain in the test and explain which step breaks it. Is
   4-connectivity a good choice for edge tracking? Undo the change afterwards.
 
-### C4. Reject non-divisible reductions instead of discarding edge blocks
-* In `transform_reduce` (`transform.c`) return an error when `width % d != 0` or
-  `height % d != 0`.
-* Expected: T28 fails. Change it to expect the error. Update the policy in `transform.h` and in the
-  README design table.
+### C4. Let the console menu ask for the reduction policy
+`reduce D reject` exists in scripts and in the GUI, but the menu (Geometry → 2) always discards.
+* In `geometry_menu` (`ui.c`), after the divisor, ask
+  `Non-divisible size: 1 = discard edge blocks (default), 2 = reject` with `input_int_default`,
+  and build `make_op(OP_REDUCE, 2, d, policy == 2 ? REDUCE_REJECT : REDUCE_DISCARD, 0, 0)`.
+* Done when: the menu reduces a 320×240 image by 3 to 106×80 with 1, refuses it with 2 (image
+  unchanged), and after `crop 0 0 300 240` reducing by 3 with 2 works and the history shows
+  `reduce 3 reject`.
+* Which end-to-end tests feed the menu with prepared input, and would any of them break because
+  the menu now asks one more question? (Search `tests/test_main.c` for `"4\n`.)
 
 ### C5. Make the first LBP neighbour the least significant bit
 * In `lbp_code_at` (`lbp.c`) change the bit weight.
@@ -198,12 +267,28 @@ Reflection: index −1 becomes 1, index w becomes w−2 (the border pixel is not
   successfully, then check that the 4th undo fails with "nothing to undo" and that the pipeline
   still has 2 entries. Explain which entries `stack_push` dropped.
 
+### C9. GUI: mark the mean in the histogram
+* In `paint_histogram` (`gui.c`) compute `image_stats` of `g->s.current`, convert the mean to a
+  bin with `round(mean·255/maxval)` (as `histogram_compute` does), and draw a vertical red line
+  at that bin's x position (`CreatePen`, `MoveToEx`, `LineTo`, `DeleteObject` the pen).
+* Done when: `powershell -File tools\gui_check.ps1` still passes and the new screenshot in
+  `docs/images/gui_main_window.png` shows the line. Why must the pen be deleted in the same paint
+  (what would `build.bat memcheck` *not* show if you forgot)?
+
+### C10. GUI: add a "Flip h" button to the toolbar
+* Add an ID and a 7th button (`GUI_BUTTONS`, `BUTTON_TEXT`, `BUTTON_ID`, the width in
+  `gui_layout`); in `gui_command` build the operation with `op_parse_line("flip h", …)` and apply
+  it like `gui_apply` does.
+* Done when: the button works, the pipeline shows `horizontal flip [flip h]`, and Undo reverts it.
+  Why is `op_parse_line` better here than filling an `Op` by hand?
+
 ---
 
 ## Part D — Diagnose a bug (practise in pairs)
 
-`docs/MUTATION_TESTING.md` lists 33 realistic bugs (`tools/mutation_test.py` contains their
-exact code changes).
+`docs/MUTATION_TESTING.md` lists 39 realistic bugs (`tools/mutation_test.py` contains their
+exact code changes). For the GUI bugs M37–M39 the failing "test" is `tools/gui_check.ps1`: read
+its output to see which step failed.
 
 1. Student A secretly applies **one** of them by hand, builds, and runs `build.bat test`.
 2. Student B only gets the list of failing tests and must find the bug: read the failing test,
@@ -222,6 +307,8 @@ For a forgotten `free`, use `build.bat memcheck`: it names the leaked block size
 - [ ] Each of us can show the completion standard live: load an unfamiliar image, apply several
       operations, undo, save, export the history, replay it with `--script`.
 - [ ] Each of us can explain every module in `docs/DESIGN.md` §1 in two sentences.
+- [ ] Each of us can show the same pipeline in the GUI (`imgproc --gui`), point at the pipeline
+      list and the histogram, and explain that the GUI only calls the session functions (§10).
 - [ ] Each of us has done at least C1, C2 and two rounds of Part D alone.
 - [ ] We can explain the experiment results and the hypothesis verdicts with the charts.
 - [ ] Every commit in the history was made by the person who did the work.

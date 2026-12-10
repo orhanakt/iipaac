@@ -160,7 +160,7 @@ int history_export(const History *h, const char *path, const char *last_saved,
             ok = 0;
         }
     }
-    if (fclose(f) != 0) {
+    if (!util_close_checked(f)) {   /* catches a failed fprintf anywhere above */
         ok = 0;
     }
     if (!ok) {

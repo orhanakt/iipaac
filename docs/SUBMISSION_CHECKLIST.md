@@ -62,7 +62,7 @@ Also required: a version-control repository showing development over time
 
 ## Demonstration video (suggested flow)
 
-1. Build with `build.bat test` (show 83/83 passing) and `build.bat memcheck` (0 leaks).
+1. Build with `build.bat test` (show 87/87 passing) and `build.bat memcheck` (0 leaks).
 2. Load an unfamiliar valid image, show statistics and histogram, export the CSV.
 3. Apply median 3×3 → contrast → Sobel → threshold; undo; redo; restore original.
 4. Show a failed operation (invalid crop) leaving the image unchanged.

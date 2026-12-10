@@ -210,6 +210,46 @@ static int as_int(double v)
     return (int)(v < 0 ? v - 0.5 : v + 0.5);
 }
 
+int op_expected_size(const Op *op, const Image *src, int *w, int *h)
+{
+    const double *p = op->p;
+    *w = src->width;
+    *h = src->height;
+    switch (op->type) {
+    case OP_ENLARGE:
+        *w = src->width * as_int(p[0]);
+        *h = src->height * as_int(p[0]);
+        return 1;
+    case OP_REDUCE:
+        if (as_int(p[0]) < 1) return 0;
+        *w = src->width / as_int(p[0]);
+        *h = src->height / as_int(p[0]);
+        return 1;
+    case OP_RESIZE:
+        *w = as_int(p[0]);
+        *h = as_int(p[1]);
+        return 1;
+    case OP_ROTATE: {
+        int d = as_int(p[0]) % 360;
+        if (d < 0) d += 360;
+        if (d == 90 || d == 270) {
+            *w = src->height;
+            *h = src->width;
+        }
+        return 1;
+    }
+    case OP_ROTATE_ANY:
+        /* an expanded canvas depends on the angle's sine and cosine */
+        return op->nparams > 1 && as_int(p[1]) == 0;
+    case OP_CROP:
+        *w = as_int(p[2]);
+        *h = as_int(p[3]);
+        return 1;
+    default:
+        return 1;   /* point operations, filters, edges, LBP, noise */
+    }
+}
+
 Image *op_apply(const Image *src, const Op *op, char *err, size_t errlen)
 {
     const double *p = op->p;

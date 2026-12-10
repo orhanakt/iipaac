@@ -290,8 +290,7 @@ static int write_config(const ExperimentConfig *cfg, const char *outdir,
             cfg->edge_threshold);
     fprintf(f, "Boundary policy: replication. PSNR = 10 log10(MAX^2/MSE); 'inf' when MSE = 0\n");
     fprintf(f, "(counted as %.0f dB inside averages).\n", PSNR_CAP);
-    fclose(f);
-    return 1;
+    return util_close_checked(f);   /* 0 if any write failed */
 }
 
 /* ---------------------------------------------------------------------- */
@@ -511,7 +510,7 @@ int experiment_run(const ExperimentConfig *cfg, const char *outdir,
     FILE *csv = NULL, *raw = NULL, *md = NULL, *sum = NULL, *hc = NULL;
     Results r;
     double *buf = NULL;
-    int im, di, fi, si, ok = 0, med = 1, mean_f = 0, s3 = -1, s5 = -1;
+    int im, di, fi, si, ok = 0, med = 1, mean_f = 0, s3 = -1, s5 = -1, write_failed = 0;
     size_t nf_total;
 
     memset(&r, 0, sizeof r);
@@ -688,11 +687,16 @@ int experiment_run(const ExperimentConfig *cfg, const char *outdir,
     ok = 1;
 
 done:
-    if (csv) fclose(csv);
-    if (raw) fclose(raw);
-    if (sum) fclose(sum);
-    if (hc) fclose(hc);
-    if (md) fclose(md);
+    /* every result file is checked for write errors (e.g. a full disk) */
+    write_failed |= (csv != NULL && !util_close_checked(csv));
+    write_failed |= (raw != NULL && !util_close_checked(raw));
+    write_failed |= (sum != NULL && !util_close_checked(sum));
+    write_failed |= (hc != NULL && !util_close_checked(hc));
+    write_failed |= (md != NULL && !util_close_checked(md));
+    if (ok && write_failed) {
+        set_error(err, errlen, "write error while saving the results in '%s' (disk full?)", outdir);
+        ok = 0;
+    }
     free(r.filtered);
     free(r.noisy);
     free(r.has_edges);
@@ -768,8 +772,10 @@ int experiment_canny(const char *image, const char *outdir, char *err, size_t er
         for (i = 0; i < n; i++) {
             cnt += edges->pixels[i] != 0;
         }
-        snprintf(stem, sizeof stem, "%s_canny_s%.1f_l%.0f_h%.0f", base, settings[s][0],
-                 settings[s][1], settings[s][2]);
+        if (snprintf(stem, sizeof stem, "%s_canny_s%.1f_l%.0f_h%.0f", base, settings[s][0],
+                     settings[s][1], settings[s][2]) >= (int)sizeof stem) {
+            stem[sizeof stem - 1] = '\0';   /* cannot happen: base is < 256 characters */
+        }
         save_both(edges, outdir, stem);
         fprintf(f, "%s,%.2f,%.1f,%.1f,%lu,%.3f,%.3f,%s\n", base, settings[s][0], settings[s][1],
                 settings[s][2], (unsigned long)cnt, 100.0 * (double)cnt / (double)n, dt, stem);
@@ -801,8 +807,11 @@ int experiment_canny(const char *image, const char *outdir, char *err, size_t er
         canny_stages_free(&st);
         image_free(edges);
     }
-    fclose(f);
     image_free(src);
+    if (!util_close_checked(f)) {
+        set_error(err, errlen, "write error while saving '%s'", path);
+        return 0;
+    }
     printf("  Canny results written to %s/\n", outdir);
     return 1;
 }

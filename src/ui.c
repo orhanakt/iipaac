@@ -534,8 +534,10 @@ static void edge_menu(Session *s)
         char cmd[LINE_LEN], err[ERR_LEN];
         if (!ui_read_line("  Prefix for stage files (e.g. out/canny): ", prefix, sizeof prefix) ||
             prefix[0] == '\0') return;
-        snprintf(cmd, sizeof cmd, "canny_stages %g %g %g \"%s\"", sigma, low, high, prefix);
-        if (!command_execute(s, cmd, NULL, err, sizeof err)) {
+        if (snprintf(cmd, sizeof cmd, "canny_stages %g %g %g \"%s\"", sigma, low, high, prefix) >=
+            (int)sizeof cmd) {
+            printf("  Error: the prefix is too long.\n");
+        } else if (!command_execute(s, cmd, NULL, err, sizeof err)) {
             printf("  Error: %s\n", err);
         }
     }
@@ -602,7 +604,9 @@ static void lbp_menu(Session *s)
             ref = other;
         } else {
             ref = s->original;
-            snprintf(path, sizeof path, "original (%s)", s->filename);
+            if (snprintf(path, sizeof path, "original (%s)", s->filename) >= (int)sizeof path) {
+                snprintf(path, sizeof path, "the original image");   /* name too long to show */
+            }
         }
         if (lbp_histogram(s->current, mode, h1, err, sizeof err) == 0 ||
             lbp_histogram(ref, mode, h2, err, sizeof err) == 0) {

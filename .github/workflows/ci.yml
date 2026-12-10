@@ -1,0 +1,62 @@
+# Continuous integration: every push builds the program on GitHub's servers
+# and runs all checks, so each commit in the history shows whether it built
+# cleanly and passed its tests.
+#
+#   Linux  / gcc   : warnings are errors, all tests, experiment, ASan + UBSan
+#   Linux  / clang : warnings are errors, all tests
+#   Windows / MSVC : /W4 /WX build, all tests, debug-heap memory check
+name: build-and-test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-gcc:
+    name: Linux / gcc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with gcc, all warnings as errors
+        run: make CC=gcc CFLAGS="-std=c99 -Wall -Wextra -Wpedantic -Wshadow -Werror -O2"
+      - name: Run all tests
+        run: make test
+      - name: Run the noise-removal experiment once
+        run: ./imgproc --experiment build/ci-results > build-ci-experiment.log && tail -n 25 build-ci-experiment.log
+      - name: AddressSanitizer + UndefinedBehaviorSanitizer (includes leak detection)
+        run: make asan
+
+  linux-clang:
+    name: Linux / clang
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with clang, all warnings as errors
+        run: make CC=clang CFLAGS="-std=c99 -Wall -Wextra -Wpedantic -Wshadow -Werror -O2"
+      - name: Run all tests
+        run: make test
+
+  windows-msvc:
+    name: Windows / MSVC
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with MSVC (/W4 /WX) and run all tests
+        shell: cmd
+        run: build.bat test
+      - name: Memory check with the debug heap (all program modes)
+        shell: cmd
+        run: build.bat memcheck
+      - name: Keep the test and memory reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-reports
+          path: |
+            docs/TEST_RESULTS.md
+            docs/MEMORY_CHECK.md
+            build/memcheck/*.log

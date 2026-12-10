@@ -60,4 +60,12 @@ void op_format(const Op *op, char *buf, size_t n);
 /* Apply to src, producing a new image (src unchanged). NULL on failure. */
 Image *op_apply(const Image *src, const Op *op, char *err, size_t errlen);
 
+/* Size the result of `op` on `src` must have, computed independently of
+ * the operation's own code (enlarge f: w*f x h*f, reduce d: floor(w/d) x
+ * floor(h/d), rotate 90/270: h x w, crop: W x H, resize: W x H, every
+ * other operation: unchanged). Returns 1 and fills *w, *h when the size is
+ * known in advance, 0 when it depends on the computation (rotate_any with
+ * an expanding canvas). Used to check every result at run time. */
+int op_expected_size(const Op *op, const Image *src, int *w, int *h);
+
 #endif

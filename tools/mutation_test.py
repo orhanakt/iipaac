@@ -81,6 +81,14 @@ MUTANTS = [
     ("M21", "src/ui.c", "command-prompt load replaces unsaved work without asking",
      "        if (script_line_is_load(line) && !confirm_discard(s)) {",
      "        if (0) {"),
+    ("M22", "src/intensity.c", "adaptive threshold uses >= (a tie becomes foreground)",
+     "(double)src->pixels[i] > mean[i] - c ? src->maxval : 0", "(double)src->pixels[i] >= mean[i] - c ? src->maxval : 0"),
+    ("M23", "src/transform.c", "bilinear resize without pixel-centre alignment",
+     "            double fx = (x + 0.5) * sx - 0.5;", "            double fx = x * sx;"),
+    ("M24", "src/main.c", "--batch reports success even when a file failed",
+     "        return done == argc - 4 ? 0 : 1;", "        return 0;"),
+    ("M25", "src/ops.c", "expected size of a reduction rounds up instead of down",
+     "        *w = src->width / as_int(p[0]);", "        *w = (src->width + as_int(p[0]) - 1) / as_int(p[0]);"),
 ]
 # Note: "PSNR returns 10*log10(MAX^2/0)" instead of the explicit infinity is
 # NOT a useful mutant: in IEEE arithmetic it also yields +infinity, so no test
@@ -129,6 +137,8 @@ def build_and_test(work, vcvars):
     text = open(log, encoding="utf-8", errors="replace").read()
     total = re.search(r"of (\d+) tests passed", text)
     fails = re.findall(r"\[FAIL\] (T\d+)", text)
+    if total is None:
+        fails.append("test runner crashed")   # a crash also reveals the bug
     return {"failed": fails, "total": int(total.group(1)) if total else 0}
 
 

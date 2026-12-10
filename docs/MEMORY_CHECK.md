@@ -8,7 +8,7 @@ The full program output of each run is in `build/memcheck/*.log`.
 
 | Scenario | Result |
 |---|---|
-| tests | MEMCHECK [test_runner]: OK - 0 leaked blocks, heap intact (33.2 MB allocated in total, peak 2.8 MB) |
+| tests | MEMCHECK [test_runner]: OK - 0 leaked blocks, heap intact (33.3 MB allocated in total, peak 2.8 MB) |
 | script | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (7.8 MB allocated in total, peak 5.5 MB) |
 | failing_script | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (0.3 MB allocated in total, peak 0.3 MB) |
 | batch | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (9.6 MB allocated in total, peak 2.9 MB) |

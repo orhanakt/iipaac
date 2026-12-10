@@ -211,6 +211,15 @@ int util_file_exists(const char *path)
     return 1;
 }
 
+int util_close_checked(FILE *f)
+{
+    int ok = !ferror(f);
+    if (fclose(f) != 0) {
+        ok = 0;
+    }
+    return ok;
+}
+
 void util_replace(const char *src, const char *key, const char *value,
                   char *out, size_t n)
 {

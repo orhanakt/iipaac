@@ -1217,6 +1217,144 @@ static void test_command_prompt_unsaved(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* Optional extensions: hand-calculated checks, batch mode, size check */
+/* ------------------------------------------------------------------ */
+
+static void test_extensions(void)
+{
+    char err[ERR_LEN] = "", buf[128];
+
+    /* bilinear interpolation, worked out by hand: source sample positions
+       sx = (x + 0.5) * 2/3 - 0.5 -> -0.17 (clamped to 0), 0.5, 1.17 (clamped to 1) */
+    {
+        static const int v[4] = { 0, 100, 100, 200 };
+        static const int ex[9] = { 0, 50, 100, 50, 100, 150, 100, 150, 200 };
+        Image *m = make_image(2, 2, 255, v);
+        Image *r = transform_resize_bilinear(m, 3, 3, err, sizeof err);
+        format_pixels(r, buf, sizeof buf);
+        record("extension", "[ext] Bilinear resize, hand-calculated", "[0 100; 100 200] resized to 3x3",
+               "[0 50 100; 50 100 150; 100 150 200]", pixels_match(r, ex, 9), "%s", buf);
+        image_free(r);
+        image_free(m);
+    }
+
+    /* adaptive threshold: out = M if v > mean_3x3 - C (replicate border) */
+    {
+        static const int v[9] = { 10, 10, 10, 10, 50, 10, 10, 10, 10 };
+        static const int ex0[9] = { 0, 0, 0, 0, 255, 0, 0, 0, 0 };
+        static const int flat[9] = { 10, 10, 10, 10, 10, 10, 10, 10, 10 };
+        Image *m = make_image(3, 3, 255, v), *k = make_image(3, 3, 255, flat);
+        Image *a0 = intensity_adaptive_threshold(m, 3, 0, err, sizeof err);   /* every mean = 130/9 = 14.4 */
+        Image *a5 = intensity_adaptive_threshold(m, 3, 5, err, sizeof err);   /* 10 > 14.4 - 5 = 9.4 */
+        Image *tie = intensity_adaptive_threshold(k, 3, 0, err, sizeof err);  /* 10 > 10 is false */
+        Image *bad = intensity_adaptive_threshold(m, 4, 0, err, sizeof err);
+        ImageStats s5, st;
+        memset(&s5, 0, sizeof s5);
+        memset(&st, 0, sizeof st);
+        if (a5) image_stats(a5, &s5);
+        if (tie) image_stats(tie, &st);
+        format_pixels(a0, buf, sizeof buf);
+        record("extension", "[ext] Adaptive threshold, hand-calculated",
+               "[10 10 10; 10 50 10; 10 10 10], K=3 with C=0 and C=5; flat image C=0; K=4",
+               "C=0: only the centre is 255; C=5: all 255; tie v = mean -> 0; even K rejected",
+               pixels_match(a0, ex0, 9) && a5 && s5.min == 255 && tie && st.max == 0 && bad == NULL,
+               "C=0: %s; C=5 min %d; tie max %d; K=4 %s", buf, a5 ? s5.min : -1, tie ? st.max : -1,
+               bad == NULL ? "rejected" : "accepted");
+        image_free(a0); image_free(a5); image_free(tie); image_free(bad);
+        image_free(m); image_free(k);
+    }
+
+    /* the size every result must have (used by session_apply at run time) */
+    {
+        static const char *ops[] = { "enlarge 3", "reduce 2", "resize 4 9", "rotate 90", "rotate 180",
+                                     "rotate 270", "rotate -90", "flip h", "flip v", "crop 1 1 3 2",
+                                     "rotate_any 30 0", "median 3", "sobel", "canny 1 10 30", "lbp ri",
+                                     "normalize", "equalize", "saltpepper 0.1 1" };
+        const int nops = (int)(sizeof ops / sizeof ops[0]);
+        Image *src = sample_scene(7, 5);
+        int i, checked = 0, wrong = 0, expand_unknown;
+        Op op;
+        for (i = 0; i < nops; i++) {
+            Image *out;
+            int ew, eh;
+            if (!op_parse_line(ops[i], &op, err, sizeof err)) {
+                wrong++;
+                continue;
+            }
+            out = op_apply(src, &op, err, sizeof err);
+            if (out == NULL || !op_expected_size(&op, src, &ew, &eh) ||
+                out->width != ew || out->height != eh) {
+                wrong++;
+            }
+            checked++;
+            image_free(out);
+        }
+        op_parse_line("rotate_any 30", &op, err, sizeof err);
+        expand_unknown = !op_expected_size(&op, src, &i, &i);
+        record("extension", "Run-time size check: expected size matches every operation's result",
+               "18 operations on a 7x5 image (enlarge 3 -> 21x15, reduce 2 -> 3x2, rotate 90 -> 5x7, ...)",
+               "all sizes as expected; rotate_any with an expanding canvas has no fixed size",
+               wrong == 0 && checked == nops && expand_unknown,
+               "%d checked, %d wrong, expanding rotation %s", checked, wrong,
+               expand_unknown ? "not predicted" : "predicted");
+        image_free(src);
+    }
+
+    /* batch processing through the real program: two images and a missing one */
+    {
+        char cmd[PATH_LEN];
+        Image *a = sample_scene(30, 20), *b = sample_texture(24, 24), *ea = NULL, *eb = NULL;
+        Image *got_a, *got_b, *copy_a;
+        int rc, ok = 1;
+        Session r;
+        ScriptContext ctx;
+        if (g_imgproc == NULL || !util_file_exists(g_imgproc)) {
+            record("extension", "[ext] Batch processing of several images with one script", "-",
+                   "program available", 0, "%s not found (build imgproc first)", g_imgproc ? g_imgproc : "imgproc");
+            image_free(a);
+            image_free(b);
+            return;
+        }
+        util_mkdir(OUT "batch");
+        pgm_save(a, OUT "batch_a.pgm", PGM_FORMAT_P2, err, sizeof err);
+        pgm_save(b, OUT "batch_b.pgm", PGM_FORMAT_P2, err, sizeof err);
+        remove(OUT "batch/batch_a_out.pgm");
+        remove(OUT "batch/batch_b_out.pgm");
+        remove(OUT "batch/batch_a_copy.pgm");
+        write_text(OUT "batch_script.txt", "median 3\nnegative\nsave $OUT/$NAME_copy.pgm p5\n");
+        snprintf(cmd, sizeof cmd, "\"%s\" --batch " OUT "batch_script.txt " OUT "batch " OUT "batch_a.pgm "
+                 OUT "batch_b.pgm " OUT "batch_missing.pgm > " OUT "batch_output.txt 2>&1", g_imgproc);
+        rc = system(cmd);
+        {
+            Image *t = filter_median(a, 3, err, sizeof err);
+            ea = t ? intensity_negative(t, err, sizeof err) : NULL;
+            image_free(t);
+            t = filter_median(b, 3, err, sizeof err);
+            eb = t ? intensity_negative(t, err, sizeof err) : NULL;
+            image_free(t);
+        }
+        got_a = pgm_load(OUT "batch/batch_a_out.pgm", NULL, err, sizeof err);
+        got_b = pgm_load(OUT "batch/batch_b_out.pgm", NULL, err, sizeof err);
+        copy_a = pgm_load(OUT "batch/batch_a_copy.pgm", NULL, err, sizeof err);
+        session_init(&r);
+        script_context_init(&ctx);
+        ctx.verbose = 0;
+        ok = script_run_file(&r, OUT "batch/batch_a_history.txt", &ctx, err, sizeof err) &&
+             image_equal(r.current, ea);
+        session_free(&r);
+        record("extension", "[ext] Batch processing of several images with one script",
+               "--batch 'median 3, negative, save $OUT/$NAME_copy.pgm p5' on 2 images + 1 missing file",
+               "exit code not 0 (one file failed); both results correct; $NAME/$OUT expanded; histories replay",
+               rc != 0 && image_equal(got_a, ea) && image_equal(got_b, eb) && image_equal(copy_a, ea) && ok &&
+               file_contains(OUT "batch_output.txt", "2 of 3 file(s) processed"),
+               "exit=%d, a %s, b %s, copy %s, history replay %s", rc, image_equal(got_a, ea) ? "ok" : "wrong",
+               image_equal(got_b, eb) ? "ok" : "wrong", copy_a ? "ok" : "missing", ok ? "ok" : "failed");
+        image_free(got_a); image_free(got_b); image_free(copy_a);
+        image_free(ea); image_free(eb); image_free(a); image_free(b);
+    }
+}
+
+/* ------------------------------------------------------------------ */
 
 static void write_markdown(const char *path, int passed)
 {
@@ -1286,6 +1424,7 @@ int main(int argc, char **argv)
     test_end_to_end();
     test_mutation_gaps();
     test_command_prompt_unsaved();
+    test_extensions();
     for (i = 0; i < g_count; i++) {
         passed += g_results[i].pass;
     }

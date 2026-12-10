@@ -6,6 +6,7 @@
 #define UTIL_H
 
 #include <stddef.h>
+#include <stdio.h>
 
 #define ERR_LEN   256   /* size of error-message buffers passed around */
 #define PATH_LEN  1024  /* maximum path length handled by the program   */
@@ -42,6 +43,10 @@ void util_basename_noext(const char *path, char *out, size_t n);
 
 /* Returns 1 if the file can be opened for reading. */
 int util_file_exists(const char *path);
+
+/* Close a file that was written to. Returns 1 only if no write error
+ * happened (ferror) and fclose succeeded, e.g. 0 when the disk was full. */
+int util_close_checked(FILE *f);
 
 /* Replace every occurrence of `key` in src by `value`, result in out. */
 void util_replace(const char *src, const char *key, const char *value,

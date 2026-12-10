@@ -41,7 +41,7 @@ experiment: imgproc$(EXE)
 
 # Memory errors and leaks (LeakSanitizer is part of ASan on Linux; on macOS
 # use 'leaks' or valgrind). Builds separate binaries in build/asan/.
-ASAN_FLAGS = -std=c99 -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined
+ASAN_FLAGS = -std=c99 -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
 asan:
 	mkdir -p build/asan
 	$(CC) $(ASAN_FLAGS) $(CPPFLAGS) -o build/asan/imgproc $(MODULES) src/main.c $(LDLIBS)

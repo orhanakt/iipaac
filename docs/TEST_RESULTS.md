@@ -2,7 +2,7 @@
 
 Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is an actual result produced by running the implementation.
 
-**83 of 83 tests passed.**
+**87 of 87 tests passed.**
 
 | ID | Category | Test | Input | Expected | Actual | Result |
 |---|---|---|---|---|---|---|
@@ -89,3 +89,7 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T81 | intensity | Hand-calculated histogram equalization | [10 10; 20 30] | 0,0,128,255 (cdf_min = 2, N = 4) | 0,0,128,255 | PASS |
 | T82 | intensity | Negative uses the image's own maxval (15) | [0 5 15], maxval 15 | 15,10,0 and maxval 15 | 15,10,0 | PASS |
 | T83 | end-to-end | Command-prompt load/run asks before discarding unsaved changes | load, negative, menu 16: 'load other.pgm' -> c, 'run script-with-load' -> c, save | both cancelled with a message; saved image = negative of the first image | exit=0, saved image is the edited image | PASS |
+| T84 | extension | [ext] Bilinear resize, hand-calculated | [0 100; 100 200] resized to 3x3 | [0 50 100; 50 100 150; 100 150 200] | 0,50,100,50,100,150,100,150,200 | PASS |
+| T85 | extension | [ext] Adaptive threshold, hand-calculated | [10 10 10; 10 50 10; 10 10 10], K=3 with C=0 and C=5; flat image C=0; K=4 | C=0: only the centre is 255; C=5: all 255; tie v = mean -> 0; even K rejected | C=0: 0,0,0,0,255,0,0,0,0; C=5 min 255; tie max 0; K=4 rejected | PASS |
+| T86 | extension | Run-time size check: expected size matches every operation's result | 18 operations on a 7x5 image (enlarge 3 -> 21x15, reduce 2 -> 3x2, rotate 90 -> 5x7, ...) | all sizes as expected; rotate_any with an expanding canvas has no fixed size | 18 checked, 0 wrong, expanding rotation not predicted | PASS |
+| T87 | extension | [ext] Batch processing of several images with one script | --batch 'median 3, negative, save $OUT/$NAME_copy.pgm p5' on 2 images + 1 missing file | exit code not 0 (one file failed); both results correct; $NAME/$OUT expanded; histories replay | exit=1, a ok, b ok, copy ok, history replay ok | PASS |

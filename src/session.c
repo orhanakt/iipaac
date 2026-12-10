@@ -116,6 +116,7 @@ int session_apply(Session *s, const Op *op, char *err, size_t errlen)
     char text[128];
     Image *result;
     double t0;
+    int ew, eh;
     if (!session_has_image(s)) {
         set_error(err, errlen, "no image loaded");
         return 0;
@@ -127,6 +128,14 @@ int session_apply(Session *s, const Op *op, char *err, size_t errlen)
         return 0;   /* current image unchanged */
     }
     op_format(op, text, sizeof text);
+    /* run-time check that the result has the size the operation must give */
+    if (op_expected_size(op, s->current, &ew, &eh) &&
+        (result->width != ew || result->height != eh)) {
+        set_error(err, errlen, "internal error: '%s' produced a %dx%d image, expected %dx%d; "
+                  "result discarded", text, result->width, result->height, ew, eh);
+        image_free(result);
+        return 0;
+    }
     if (!stack_push(s->undo, &s->undo_count, s->current, &s->history.pipeline, text)) {
         image_free(result);
         set_error(err, errlen, "out of memory recording undo information");

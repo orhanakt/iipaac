@@ -164,7 +164,13 @@ every allocation follows one of these rules:
 * Functions report errors through a caller-supplied buffer: `char *err, size_t errlen`
   (`ERR_LEN` = 256), filled with `set_error(err, errlen, "format", ...)`.
 * Return value: `NULL` for `Image *` functions, `0` for `int` functions; success is non-NULL / `1`.
-* Every `malloc`, `calloc`, `fopen`, `fwrite` and `fclose` result is checked.
+* Every `malloc`, `calloc`, `fopen` and `fwrite` result is checked. Files that are written are
+  closed with `util_close_checked`, which also reports any earlier failed write (`ferror`), so a
+  full disk cannot silently truncate an image, a history file or an experiment result.
+* Every operation's result is checked at run time against the size it must have
+  (`op_expected_size` in `ops.c`, called by `session_apply`): enlarge f → w·f × h·f, reduce d →
+  ⌊w/d⌋ × ⌊h/d⌋, rotate 90/270 → h × w, crop/resize → the requested size, all others →
+  unchanged. A wrong size is reported as an internal error and the result is discarded (T86).
 * Size arithmetic happens **before** allocation: `image_size_ok` rejects sizes whose product
   would overflow or exceed the limit, so `calloc` is never called with a wrapped-around size.
 * The user interface prints the message and keeps going; nothing calls `exit()` on an error.
@@ -190,7 +196,8 @@ every allocation follows one of these rules:
      (borders replicated with `clamp_int`) into `window[]`, sorts it with insertion sort and writes
      `window[4]` into the **new** image;
    * back in `session_apply`: if the result is `NULL`, return 0 — `current` was never touched.
-     Otherwise `op_format` turns the `Op` back into the text `"median 3"`; `stack_push` stores the
+     The result's size is compared with `op_expected_size` (for a median: unchanged); a mismatch
+     would be reported and the result freed. Otherwise `op_format` turns the `Op` back into the text `"median 3"`; `stack_push` stores the
      old `current` **and a copy of the pipeline** on the undo stack; `sl_push` appends
      `"median 3"` to the pipeline; `current = result`; the redo stack is cleared; the log gets
      `"median 3"`; `dirty = 1`.
@@ -352,15 +359,18 @@ A hypothesis is "supported" only when the whole interval is on the predicted sid
 * The median filter is O(k⁴) per pixel: large windows (11×11 and up) on big images are slow.
 * The graphical viewer exists only on Windows (the ASCII preview works everywhere).
 * In scripts, `#` starts a comment, so file names containing `#` cannot be used there.
-* AddressSanitizer was not run on the development machine (component not installed); leaks and
-  buffer overruns are checked with the debug heap instead (`build.bat memcheck`).
-* The gcc/Makefile build is provided but was developed and verified with MSVC only.
+* AddressSanitizer is not installed on the development machine; locally, leaks and buffer
+  overruns are checked with the debug heap (`build.bat memcheck`). The gcc and clang builds
+  (warnings as errors) and the AddressSanitizer/UBSan run happen in the CI workflow on every
+  push; see the repository's Actions tab for each commit's result.
 
 ## 9. Verification artefacts
 
 | What | Where | How to regenerate |
 |---|---|---|
-| 83 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
+| 87 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
 | Memory: 0 leaks in every program mode | `docs/MEMORY_CHECK.md` | `build.bat memcheck` |
-| Test-suite strength: 21 deliberate bugs, all detected | `docs/MUTATION_TESTING.md` | `python tools/mutation_test.py` |
+| Test-suite strength: 25 deliberate bugs, all detected | `docs/MUTATION_TESTING.md` | `python tools/mutation_test.py` |
+| Graphical viewer shows both images, program exits normally | `docs/images/viewer_original_vs_current.png` | `powershell -File tools\viewer_check.ps1` |
+| gcc/clang/MSVC builds without warnings, sanitizers, tests | GitHub *Actions* tab | `.github/workflows/ci.yml` (every push) |
 | Experiment raw data, statistics, charts | `results/` | `imgproc --experiment results`, `python tools/plot_results.py` |

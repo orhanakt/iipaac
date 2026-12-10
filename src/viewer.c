@@ -320,11 +320,19 @@ int viewer_window(const Image *left, const char *left_title,
         if (win_w > sw) win_w = sw;
         if (win_h > sh) win_h = sh;
         hwnd = CreateWindowA(cls_name, window_title ? window_title : "imgproc viewer",
-                             WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
+                             WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                              win_w, win_h, NULL, NULL, inst, &vd);
         if (hwnd == NULL) {
             ok = 0;
         } else {
+            /* Windows applies the program's start-up show state (e.g. hidden
+               or minimised) to the first ShowWindow call, so ask again if the
+               window did not end up visible and normal. */
+            ShowWindow(hwnd, SW_SHOWNORMAL);
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) {
+                ShowWindow(hwnd, SW_SHOWNORMAL);
+            }
+            UpdateWindow(hwnd);
             SetForegroundWindow(hwnd);
             while (GetMessageA(&msg, NULL, 0, 0) > 0) {
                 TranslateMessage(&msg);

@@ -134,9 +134,7 @@ static int save_sample(Image *img, const char *dir, const char *name, PgmFormat 
     util_path_join(path, sizeof path, dir, name);
     ok = pgm_save(img, path, fmt, err, errlen);
     if (ok) {
-        printf("  wrote %s (%dx%d, maxval %d, %s)\n", path, img->width, img->height,
-               img->maxval, fmt == PGM_FORMAT_P5 ? "P5" : "P2");
-        (*written)++;
+        (*written)++;   /* the caller reports the result to the user */
     }
     image_free(img);
     return ok;

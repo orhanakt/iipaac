@@ -48,6 +48,12 @@ int batch_run(const char *script, const char *outdir, char **files, int nfiles);
 /* Print the list of commands and operations. */
 void command_print_help(void);
 
+/* 1 if the command line is a "load" command (would replace the image). */
+int script_line_is_load(const char *line);
+
+/* 1 if the script file contains a "load" command. */
+int script_file_loads_image(const char *path);
+
 /* Quote-aware tokenizer ("a b" is one token). Modifies line. */
 int script_tokenize(char *line, char **tokens, int maxtok);
 

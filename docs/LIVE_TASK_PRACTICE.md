@@ -9,7 +9,7 @@ the other explains or repairs it, then swap.
 Useful while practising:
 
 ```powershell
-.\build.bat test        # build both programs and run all 82 tests
+.\build.bat test        # build both programs and run all 83 tests
 .\imgproc.exe           # interactive menu
 git diff                # what you changed
 git checkout -- src     # throw away your practice changes
@@ -202,7 +202,7 @@ Reflection: index −1 becomes 1, index w becomes w−2 (the border pixel is not
 
 ## Part D — Diagnose a bug (practise in pairs)
 
-`docs/MUTATION_TESTING.md` lists 20 realistic bugs (`tools/mutation_test.py` contains their
+`docs/MUTATION_TESTING.md` lists 21 realistic bugs (`tools/mutation_test.py` contains their
 exact code changes).
 
 1. Student A secretly applies **one** of them by hand, builds, and runs `build.bat test`.

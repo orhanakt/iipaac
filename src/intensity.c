@@ -96,45 +96,6 @@ void histogram_compute(const Image *img, Histogram *h)
     h->total = (unsigned long)n;
 }
 
-void histogram_print_ascii(const Histogram *h, int bars, int height)
-{
-    unsigned long groups[256];
-    unsigned long peak = 0;
-    int per, b, r, i;
-    if (bars < 8) bars = 8;
-    if (bars > 128) bars = 128;
-    if (height < 4) height = 4;
-    per = (256 + bars - 1) / bars;
-    bars = (256 + per - 1) / per;
-    for (b = 0; b < bars; b++) {
-        groups[b] = 0;
-        for (i = b * per; i < (b + 1) * per && i < 256; i++) {
-            groups[b] += h->counts[i];
-        }
-        if (groups[b] > peak) {
-            peak = groups[b];
-        }
-    }
-    if (peak == 0) {
-        printf("  (empty histogram)\n");
-        return;
-    }
-    for (r = height; r >= 1; r--) {
-        printf("  |");
-        for (b = 0; b < bars; b++) {
-            double level = (double)groups[b] * height / (double)peak;
-            putchar(level >= r ? '#' : (level >= r - 0.5 ? '.' : ' '));
-        }
-        putchar('\n');
-    }
-    printf("  +");
-    for (b = 0; b < bars; b++) {
-        putchar('-');
-    }
-    printf("\n   0%*s255   (each column = %d bins, peak column = %lu pixels)\n",
-           bars - 4, "", per, peak);
-}
-
 Image *intensity_negative(const Image *src, char *err, size_t errlen)
 {
     Image *dst = clone_or_error(src, err, errlen);

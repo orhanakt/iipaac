@@ -148,15 +148,15 @@ User interaction, core processing and file handling live in separate modules:
 | `src/script.c/.h` | command interpreter, script runner, batch processing |
 | `src/experiment.c/.h` | required experiment and Canny study |
 | `src/samples.c/.h` | deterministic sample-image generator |
-| `src/viewer.c/.h` | ASCII preview and Win32 side-by-side image window |
+| `src/viewer.c/.h` | all screen output of results: ASCII preview, histogram chart, history listing, operation list, Win32 side-by-side image window |
 | `src/memcheck.c/.h` | leak / heap-corruption report for `build.bat memcheck` builds |
-| `tests/test_main.c` | 82 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
+| `tests/test_main.c` | 83 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
 
 ---
 
 ## 5. Testing
 
-`.\build.bat test` (or `make test`) runs **82 tests**: normal, boundary and invalid-input
+`.\build.bat test` (or `make test`) runs **83 tests**: normal, boundary and invalid-input
 cases. They cover every example the specification requires:
 
 | Required test | Test IDs |
@@ -189,13 +189,15 @@ actual result and PASS/FAIL for every test.
 | T76 | the history exported from that menu session replays to the same image |
 | T77 | input that ends in the middle of a dialog (EOF) makes the program exit cleanly |
 | T78–T82 | added after mutation testing: crop exactly at the border, LBP ties, redo cleared by a new operation, hand-calculated equalization, negative with maxval 15 |
+| T83 | typing `load` or running a script that loads an image in the command prompt (menu 16) also asks save / discard / cancel first |
 
 ### Mutation testing (how good are the tests?)
 
-`python tools/mutation_test.py` inserts 20 realistic bugs one at a time (off-by-one bounds, `>`
+`python tools/mutation_test.py` inserts 21 realistic bugs one at a time (off-by-one bounds, `>`
 instead of `>=`, a forgotten line, a missing normalisation, …), rebuilds and runs the tests. The
 first run found four bugs that no test detected; tests T78–T82 were written for them, and the
-current result is **20 of 20 bugs detected** (`docs/MUTATION_TESTING.md`).
+current result is **21 of 21 bugs detected**, including a user-interface bug that only the
+end-to-end menu test T83 can see (`docs/MUTATION_TESTING.md`).
 
 ### Memory check
 

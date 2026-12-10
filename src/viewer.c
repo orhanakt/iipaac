@@ -2,6 +2,9 @@
  * viewer.c - ASCII preview and Win32 GDI image window.
  */
 #include "viewer.h"
+#include "history.h"
+#include "intensity.h"
+#include "ops.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +57,87 @@ void viewer_ascii(const Image *img, int cols)
     printf("  +");
     for (x = 0; x < cols; x++) putchar('-');
     printf("+\n");
+}
+
+/* ---------------------------------------------------------------------- */
+/* Text output of analysis results (kept out of the processing modules)    */
+/* ---------------------------------------------------------------------- */
+
+void viewer_histogram(const Histogram *h, int bars, int height)
+{
+    unsigned long groups[256];
+    unsigned long peak = 0;
+    int per, b, r, i;
+    if (bars < 8) bars = 8;
+    if (bars > 128) bars = 128;
+    if (height < 4) height = 4;
+    per = (256 + bars - 1) / bars;
+    bars = (256 + per - 1) / per;
+    for (b = 0; b < bars; b++) {
+        groups[b] = 0;
+        for (i = b * per; i < (b + 1) * per && i < 256; i++) {
+            groups[b] += h->counts[i];
+        }
+        if (groups[b] > peak) {
+            peak = groups[b];
+        }
+    }
+    if (peak == 0) {
+        printf("  (empty histogram)\n");
+        return;
+    }
+    for (r = height; r >= 1; r--) {
+        printf("  |");
+        for (b = 0; b < bars; b++) {
+            double level = (double)groups[b] * height / (double)peak;
+            putchar(level >= r ? '#' : (level >= r - 0.5 ? '.' : ' '));
+        }
+        putchar('\n');
+    }
+    printf("  +");
+    for (b = 0; b < bars; b++) {
+        putchar('-');
+    }
+    printf("\n   0%*s255   (each column = %d bins, peak column = %lu pixels)\n",
+           bars - 4, "", per, peak);
+}
+
+void viewer_history(const History *h)
+{
+    size_t i;
+    printf("  Effective pipeline (%lu operation%s):\n    Load image (%s)",
+           (unsigned long)h->pipeline.count, h->pipeline.count == 1 ? "" : "s",
+           h->source[0] ? h->source : "none");
+    for (i = 0; i < h->pipeline.count; i++) {
+        printf(" -> %s", h->pipeline.items[i]);
+        if ((i + 1) % 4 == 0 && i + 1 < h->pipeline.count) {
+            printf("\n   ");
+        }
+    }
+    printf("\n\n  Full session log (%lu entr%s):\n",
+           (unsigned long)h->log.count, h->log.count == 1 ? "y" : "ies");
+    for (i = 0; i < h->log.count; i++) {
+        printf("    %3lu. %s\n", (unsigned long)(i + 1), h->log.items[i]);
+    }
+}
+
+void viewer_op_catalog(const char *category)
+{
+    int i;
+    const char *last = "";
+    for (i = 0; i < OP_COUNT; i++) {
+        const OpInfo *info = op_info((OpType)i);
+        char syntax[64];
+        if (category != NULL && strcmp(category, info->category) != 0) {
+            continue;
+        }
+        if (strcmp(last, info->category) != 0) {
+            printf("  [%s]\n", info->category);
+            last = info->category;
+        }
+        snprintf(syntax, sizeof syntax, "%s %s", info->name, info->usage);
+        printf("    %-30s %s\n", syntax, info->description);
+    }
 }
 
 #ifdef _WIN32

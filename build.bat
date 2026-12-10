@@ -84,7 +84,8 @@ set REPORT=docs\MEMORY_CHECK.md
 for %%S in (tests script failing_script batch experiment samples) do call :report_line %%S %OUT%\%%S.log
 call :report_line menu_session tests\out\menu_output.txt
 call :report_line menu_eof tests\out\menu_output_eof.txt
-findstr /c:"MEMCHECK" %OUT%\*.log tests\out\menu_output.txt tests\out\menu_output_eof.txt | findstr /c:"FAIL" >nul
+call :report_line menu_cancel tests\out\menu_output_cancel.txt
+findstr /c:"MEMCHECK" %OUT%\*.log tests\out\menu_output.txt tests\out\menu_output_eof.txt tests\out\menu_output_cancel.txt | findstr /c:"FAIL" >nul
 if not errorlevel 1 (
     echo MEMORY CHECK FAILED - see %REPORT%
     exit /b 1

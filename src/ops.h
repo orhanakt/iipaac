@@ -60,7 +60,4 @@ void op_format(const Op *op, char *buf, size_t n);
 /* Apply to src, producing a new image (src unchanged). NULL on failure. */
 Image *op_apply(const Image *src, const Op *op, char *err, size_t errlen);
 
-/* Print the list of operations (optionally only one category). */
-void op_print_catalog(const char *category);
-
 #endif

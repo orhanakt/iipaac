@@ -46,9 +46,6 @@ int history_start(History *h, const char *source);
 /* Append to the session log (printf-style). */
 int history_log(History *h, const char *fmt, ...);
 
-/* Print "Load image -> median 3 -> contrast -> ..." to stdout. */
-void history_print(const History *h);
-
 /* Export as a replayable script with the session log as comments. */
 int history_export(const History *h, const char *path, const char *last_saved,
                    char *err, size_t errlen);

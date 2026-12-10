@@ -42,12 +42,17 @@ instructions see `README.md`; for practice tasks see `docs/LIVE_TASK_PRACTICE.md
 
 Rules the structure follows (all required by the specification):
 
-* **User interaction** lives in `ui.c` (menus, prompts) and `viewer.c` (ASCII preview, window).
+* **User interaction** lives in `ui.c` (menus, prompts) and `viewer.c` (everything shown on the
+  screen: ASCII preview, window, histogram bar chart, history listing, operation list).
   `script.c` is a second front end that reads commands from text instead of menus.
 * **Core processing** modules (`transform`, `intensity`, `filter`, `edge`, `lbp`, `noise`,
-  `metrics`) never read input and never touch files. Each takes a `const Image *` and returns a
-  new image or a number, so it can be tested without the menu (`tests/test_main.c` does exactly
-  that).
+  `metrics`) and the data modules (`image`, `image_io`, `history`, `session`, `ops`, `samples`)
+  **never print to the console and never read input**. This can be checked with
+  `grep -n "printf(" src/...` — only `snprintf` (into a string) and `fprintf` (into a file) appear.
+  Each processing function takes a `const Image *` and returns a new image or a number, so it can
+  be tested without the menu (`tests/test_main.c` does exactly that).
+* `experiment.c` is a *driver* like `script.c`: it runs processing functions, writes its result
+  files and prints its progress. It contains no image-processing algorithm itself.
 * **File handling** for images is only in `image_io.c`. The history and experiment modules write
   their own text/CSV reports.
 * `ops.c` is the bridge: one table describes every operation once (name, parameters, category,
@@ -59,7 +64,8 @@ Rules the structure follows (all required by the specification):
 | Module | Uses |
 |---|---|
 | `image.c` | — |
-| `util.c`, `memcheck.c`, `viewer.c` | — (viewer uses only `image.h`) |
+| `util.c`, `memcheck.c` | — |
+| `viewer.c` | `image`, `intensity` (histogram type), `history`, `ops` (operation table) |
 | `image_io.c`, `transform.c`, `lbp.c`, `noise.c`, `metrics.c`, `history.c`, `filter.c` | `util` |
 | `intensity.c`, `edge.c` | `filter`, `util` |
 | `ops.c` | `transform`, `intensity`, `filter`, `edge`, `lbp`, `noise`, `util` |
@@ -209,6 +215,11 @@ pointers move between `current` and the two stacks. `session_redo` is the mirror
 
 ### 5.4 Loading a file
 
+Before anything is replaced, the user interface protects unsaved work: `confirm_discard`
+(`ui.c`) asks *save / discard / cancel* when `dirty` is set. It is called from the Load menu
+(`load_dialog`), on exit, and in the command prompt before a `load` line or a script that
+contains one (`script_line_is_load`, `script_file_loads_image`; test T83).
+
 `session_load` → `pgm_load` (`image_io.c`):
 1. `fopen` (missing file → message), read 2 bytes: `P2` or `P5`, anything else is described
    (`describe_magic`: "P3 is an ASCII PPM (colour image)" …).
@@ -349,7 +360,7 @@ A hypothesis is "supported" only when the whole interval is on the predicted sid
 
 | What | Where | How to regenerate |
 |---|---|---|
-| 82 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
+| 83 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
 | Memory: 0 leaks in every program mode | `docs/MEMORY_CHECK.md` | `build.bat memcheck` |
-| Test-suite strength: 20 deliberate bugs, all detected | `docs/MUTATION_TESTING.md` | `python tools/mutation_test.py` |
+| Test-suite strength: 21 deliberate bugs, all detected | `docs/MUTATION_TESTING.md` | `python tools/mutation_test.py` |
 | Experiment raw data, statistics, charts | `results/` | `imgproc --experiment results`, `python tools/plot_results.py` |

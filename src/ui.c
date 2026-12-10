@@ -302,7 +302,7 @@ static void info_menu(Session *s)
     }
     histogram_compute(s->current, &h);
     printf("\n  Histogram of the current image (256 bins over 0..255):\n");
-    histogram_print_ascii(&h, 64, 10);
+    viewer_histogram(&h, 64, 10);
     if (ui_confirm("  Export the histogram to a CSV file? (y/n): ")) {
         if (ui_read_line("  CSV file name (e.g. histogram.csv): ", path, sizeof path) && path[0] != '\0') {
             if (histogram_save_csv(h.counts, path, "imgproc histogram (256 bins, normalised 0..255 range)",
@@ -698,7 +698,7 @@ static void history_menu(Session *s)
     char path[PATH_LEN], err[ERR_LEN];
     if (!require_image(s)) return;
     printf("\n");
-    history_print(&s->history);
+    viewer_history(&s->history);
     if (ui_confirm("\n  Export the history to a text file (replayable script)? (y/n): ")) {
         if (ui_read_line("  File name (e.g. history.txt): ", path, sizeof path) && path[0] != '\0') {
             if (history_export(&s->history, path, s->dirty ? NULL : s->last_saved, err, sizeof err)) {
@@ -766,6 +766,11 @@ static void command_prompt(Session *s)
         }
         if (strncmp(line, "run ", 4) == 0) {
             char *path = util_trim(line + 4);
+            /* a script that loads an image would replace unsaved work */
+            if (script_file_loads_image(path) && !confirm_discard(s)) {
+                printf("  Script not run; current image kept.\n");
+                continue;
+            }
             if (!script_run_file(s, path, &ctx, err, sizeof err)) {
                 printf("  Script stopped: %s\n", err);
             } else {
@@ -775,6 +780,10 @@ static void command_prompt(Session *s)
         }
         if (util_streq_nocase(line, "exit") || util_streq_nocase(line, "back")) {
             return;
+        }
+        if (script_line_is_load(line) && !confirm_discard(s)) {
+            printf("  Load cancelled; current image kept.\n");
+            continue;
         }
         if (!command_execute(s, line, &ctx, err, sizeof err)) {
             printf("  Error: %s\n", err);

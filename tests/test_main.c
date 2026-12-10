@@ -1175,6 +1175,47 @@ static void test_mutation_gaps(void)
     }
 }
 
+/* Unsaved changes must also be protected when "load" or a script with a
+ * "load" line is typed in the command prompt (menu 16). */
+static void test_command_prompt_unsaved(void)
+{
+    char err[ERR_LEN] = "", cmd[PATH_LEN];
+    Image *src, *expected, *got;
+    int rc;
+    if (g_imgproc == NULL || !util_file_exists(g_imgproc)) {
+        record("end-to-end", "Command-prompt load/run asks before discarding unsaved changes", "-",
+               "program available", 0, "%s not found (build imgproc first)", g_imgproc ? g_imgproc : "imgproc");
+        return;
+    }
+    src = sample_scene(40, 30);
+    pgm_save(src, OUT "unsaved_src.pgm", PGM_FORMAT_P2, err, sizeof err);
+    remove(OUT "e2e_cancel.pgm");
+    write_text(OUT "menu_input_cancel.txt",
+               "1\n" OUT "unsaved_src.pgm\n"          /* load                          */
+               "5\n1\n"                               /* negative -> unsaved change     */
+               "16\n"                                 /* command prompt                 */
+               "load " DATA "small_2x2.pgm\nc\n"      /* load -> cancel                 */
+               "run " DATA "failing_script.txt\nc\n"  /* script with a load -> cancel   */
+               "\n"                                   /* back to the main menu          */
+               "2\n" OUT "e2e_cancel.pgm\n1\n"        /* save                           */
+               "0\n");
+    snprintf(cmd, sizeof cmd, "\"%s\" < " OUT "menu_input_cancel.txt > " OUT "menu_output_cancel.txt 2>&1",
+             g_imgproc);
+    rc = system(cmd);
+    expected = src ? intensity_negative(src, err, sizeof err) : NULL;
+    got = pgm_load(OUT "e2e_cancel.pgm", NULL, err, sizeof err);
+    record("end-to-end", "Command-prompt load/run asks before discarding unsaved changes",
+           "load, negative, menu 16: 'load other.pgm' -> c, 'run script-with-load' -> c, save",
+           "both cancelled with a message; saved image = negative of the first image",
+           rc == 0 && image_equal(got, expected) &&
+           file_contains(OUT "menu_output_cancel.txt", "Load cancelled; current image kept.") &&
+           file_contains(OUT "menu_output_cancel.txt", "Script not run; current image kept."),
+           "exit=%d, saved image %s", rc, image_equal(got, expected) ? "is the edited image" : "differs");
+    image_free(got);
+    image_free(expected);
+    image_free(src);
+}
+
 /* ------------------------------------------------------------------ */
 
 static void write_markdown(const char *path, int passed)
@@ -1244,6 +1285,7 @@ int main(int argc, char **argv)
     test_robustness();
     test_end_to_end();
     test_mutation_gaps();
+    test_command_prompt_unsaved();
     for (i = 0; i < g_count; i++) {
         passed += g_results[i].pass;
     }

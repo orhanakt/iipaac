@@ -16,3 +16,4 @@ The full program output of each run is in `build/memcheck/*.log`.
 | samples | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (0.4 MB allocated in total, peak 0.1 MB) |
 | menu_session | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (0.2 MB allocated in total, peak 0.1 MB) |
 | menu_eof | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (0.1 MB allocated in total, peak 0.0 MB) |
+| menu_cancel | MEMCHECK [imgproc]: OK - 0 leaked blocks, heap intact (0.1 MB allocated in total, peak 0.0 MB) |

@@ -2,7 +2,7 @@
 
 Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is an actual result produced by running the implementation.
 
-**82 of 82 tests passed.**
+**83 of 83 tests passed.**
 
 | ID | Category | Test | Input | Expected | Actual | Result |
 |---|---|---|---|---|---|---|
@@ -88,3 +88,4 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T80 | session | A new operation after undo clears the redo stack | negative, undo, flip h, redo | redo refused ('nothing to redo'); pipeline = [flip h] | redo nothing to redo, pipeline length 1 | PASS |
 | T81 | intensity | Hand-calculated histogram equalization | [10 10; 20 30] | 0,0,128,255 (cdf_min = 2, N = 4) | 0,0,128,255 | PASS |
 | T82 | intensity | Negative uses the image's own maxval (15) | [0 5 15], maxval 15 | 15,10,0 and maxval 15 | 15,10,0 | PASS |
+| T83 | end-to-end | Command-prompt load/run asks before discarding unsaved changes | load, negative, menu 16: 'load other.pgm' -> c, 'run script-with-load' -> c, save | both cancelled with a message; saved image = negative of the first image | exit=0, saved image is the edited image | PASS |

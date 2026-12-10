@@ -33,9 +33,6 @@ void image_stats(const Image *img, ImageStats *st);
 /* 256-bin histogram over the normalised range 0..255. */
 void histogram_compute(const Image *img, Histogram *h);
 
-/* Print a compact text bar chart of a histogram (grouped into `bars` bars). */
-void histogram_print_ascii(const Histogram *h, int bars, int height);
-
 /* out = M - v */
 Image *intensity_negative(const Image *src, char *err, size_t errlen);
 

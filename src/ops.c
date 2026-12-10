@@ -294,21 +294,3 @@ Image *op_apply(const Image *src, const Op *op, char *err, size_t errlen)
     }
 }
 
-void op_print_catalog(const char *category)
-{
-    int i;
-    const char *last = "";
-    for (i = 0; i < OP_COUNT; i++) {
-        const OpInfo *info = &OP_TABLE[i];
-        char syntax[64];
-        if (category != NULL && strcmp(category, info->category) != 0) {
-            continue;
-        }
-        if (strcmp(last, info->category) != 0) {
-            printf("  [%s]\n", info->category);
-            last = info->category;
-        }
-        snprintf(syntax, sizeof syntax, "%s %s", info->name, info->usage);
-        printf("    %-30s %s\n", syntax, info->description);
-    }
-}

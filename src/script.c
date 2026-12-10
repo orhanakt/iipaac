@@ -54,6 +54,29 @@ int script_tokenize(char *line, char **tokens, int maxtok)
     return count;
 }
 
+int script_line_is_load(const char *line)
+{
+    char buf[LINE_LEN];
+    char *tok[2];
+    snprintf(buf, sizeof buf, "%s", line);
+    return script_tokenize(buf, tok, 2) > 0 && util_streq_nocase(tok[0], "load");
+}
+
+int script_file_loads_image(const char *path)
+{
+    char line[LINE_LEN];
+    int found = 0;
+    FILE *f = fopen(path, "r");
+    if (f == NULL) {
+        return 0;   /* script_run_file reports the missing file */
+    }
+    while (!found && fgets(line, sizeof line, f) != NULL) {
+        found = script_line_is_load(line);
+    }
+    fclose(f);
+    return found;
+}
+
 /* Path argument: everything after the keyword, trimmed, quotes removed.
  * If `fmt` is not NULL a trailing " p2" / " p5" is removed and reported. */
 static void rest_of_line(const char *line, char *out, size_t n, PgmFormat *fmt)
@@ -133,7 +156,7 @@ void command_print_help(void)
     printf("    mkdir DIR                     create an output directory\n");
     printf("    echo TEXT                     print text\n");
     printf("  Image operations (MODE = basic|ri|uniform):\n");
-    op_print_catalog(NULL);
+    viewer_op_catalog(NULL);
 }
 
 static int cmd_compare(Session *s, const char *path, char *err, size_t errlen)
@@ -348,7 +371,7 @@ int command_execute(Session *s, const char *raw_line, ScriptContext *ctx,
         Histogram h;
         if (!need_image(s, err, errlen)) return 0;
         histogram_compute(s->current, &h);
-        histogram_print_ascii(&h, 64, 10);
+        viewer_histogram(&h, 64, 10);
         if (ntok > 1) {
             rest_of_line(line, arg, sizeof arg, NULL);
             if (!histogram_save_csv(h.counts, arg, "imgproc histogram (256 bins, 0..255 range)", err, errlen)) {
@@ -365,7 +388,7 @@ int command_execute(Session *s, const char *raw_line, ScriptContext *ctx,
             if (!history_export(&s->history, arg, s->dirty ? NULL : s->last_saved, err, errlen)) return 0;
             printf("  history written to %s\n", arg);
         } else {
-            history_print(&s->history);
+            viewer_history(&s->history);
         }
         return 1;
     }

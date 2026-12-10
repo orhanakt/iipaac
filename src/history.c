@@ -113,25 +113,6 @@ int history_log(History *h, const char *fmt, ...)
     return sl_push(&h->log, buf);
 }
 
-void history_print(const History *h)
-{
-    size_t i;
-    printf("  Effective pipeline (%lu operation%s):\n    Load image (%s)",
-           (unsigned long)h->pipeline.count, h->pipeline.count == 1 ? "" : "s",
-           h->source[0] ? h->source : "none");
-    for (i = 0; i < h->pipeline.count; i++) {
-        printf(" -> %s", h->pipeline.items[i]);
-        if ((i + 1) % 4 == 0 && i + 1 < h->pipeline.count) {
-            printf("\n   ");
-        }
-    }
-    printf("\n\n  Full session log (%lu entr%s):\n",
-           (unsigned long)h->log.count, h->log.count == 1 ? "y" : "ies");
-    for (i = 0; i < h->log.count; i++) {
-        printf("    %3lu. %s\n", (unsigned long)(i + 1), h->log.items[i]);
-    }
-}
-
 int history_export(const History *h, const char *path, const char *last_saved,
                    char *err, size_t errlen)
 {

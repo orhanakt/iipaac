@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""
+mutation_test.py - Measures how good the test suite is at finding bugs.
+
+Each "mutant" below is one small, realistic bug (an off-by-one, a wrong
+comparison, a forgotten line). For every mutant the script copies the
+project to a temporary folder, inserts that single bug, builds
+test_runner, runs it, and records which tests fail. A mutant that makes no
+test fail shows a gap in the tests.
+
+Usage (from the project root, Windows with Visual Studio Build Tools):
+    python tools/mutation_test.py               # writes docs/MUTATION_TESTING.md
+
+The end-to-end tests T75-T77 need imgproc.exe and are skipped here, so a
+mutant only counts as caught by the unit/robustness tests.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# (id, file, description, original text, buggy text)
+MUTANTS = [
+    ("M01", "src/intensity.c", "threshold uses > instead of >=",
+     "dst->pixels[i] = (unsigned char)(src->pixels[i] >= t ? src->maxval : 0);",
+     "dst->pixels[i] = (unsigned char)(src->pixels[i] > t ? src->maxval : 0);"),
+    ("M02", "src/transform.c", "crop rejects a rectangle that ends exactly at the border",
+     "(long)x + w > src->width", "(long)x + w >= src->width"),
+    ("M03", "src/transform.c", "rotate 90 transposes instead of rotating",
+     "IMG_AT(dst, h - 1 - y, x) = v;", "IMG_AT(dst, y, x) = v;"),
+    ("M04", "src/filter.c", "mean filter truncates instead of rounding",
+     "dst->pixels[i] = (unsigned char)((sums[i] + area / 2) / area); /* rounded */",
+     "dst->pixels[i] = (unsigned char)(sums[i] / area);"),
+    ("M05", "src/edge.c", "hysteresis keeps only weak pixels that directly touch a strong pixel",
+     "                if (cls[q] == 1 && !edges[q]) {\n                    edges[q] = 1;\n                    stack[top++] = q;",
+     "                if (cls[q] == 1 && !edges[q] && cls[p] == 2) {\n                    edges[q] = 1;"),
+    ("M06", "src/lbp.c", "LBP compares neighbour > centre instead of >=",
+     "if (v >= center) {", "if (v > center) {"),
+    ("M07", "src/session.c", "a new operation does not clear the redo stack",
+     "    s->current = result;\n    stack_clear(s->redo, &s->redo_count);", "    s->current = result;"),
+    ("M08", "src/image_io.c", "loader accepts pixel values above maxval",
+     "            if (too_big) {\n                set_error(err, errlen, \"pixel value %s at row",
+     "            if (0) {\n                set_error(err, errlen, \"pixel value %s at row"),
+    ("M09", "src/noise.c", "salt-and-pepper noise produces only salt",
+     "(i < count / 2 ? 0 : clean->maxval)", "(clean->maxval)"),
+    ("M10", "src/session.c", "undo does not restore the history pipeline",
+     "    if (!sl_copy(&s->history.pipeline, &e->pipeline)) {\n        set_error(err, errlen, \"out of memory restoring history\");\n    }\n    if (label_out != NULL) {\n        snprintf(label_out, n, \"%s\", e->label);\n    }\n    history_log(&s->history, \"undo",
+     "    if (label_out != NULL) {\n        snprintf(label_out, n, \"%s\", e->label);\n    }\n    history_log(&s->history, \"undo"),
+    ("M11", "src/filter.c", "median picks the element after the middle",
+     "IMG_AT(dst, x, y) = window[area / 2];", "IMG_AT(dst, x, y) = window[area / 2 + 1];"),
+    ("M12", "src/filter.c", "Gaussian kernel is not normalised",
+     "        g[i] /= sum;   /* normalise: weights sum to 1 */", "        (void)sum;"),
+    ("M13", "src/transform.c", "reduction divides by the wrong block area",
+     "            IMG_AT(dst, x, y) = (unsigned char)((sum + area / 2) / area);",
+     "            IMG_AT(dst, x, y) = (unsigned char)((sum + area / 2) / (area + 1));"),
+    ("M14", "src/intensity.c", "equalization divides by N instead of N - cdf_min",
+     "        lut[v] = clamp_round(num * src->maxval / (double)((unsigned long)n - cdf_min), src->maxval);",
+     "        lut[v] = clamp_round(num * src->maxval / (double)((unsigned long)n), src->maxval);"),
+    ("M15", "src/edge.c", "Sobel uses Prewitt weights (side weight 1)",
+     "double c = (kernel == EDGE_SOBEL) ? 2.0 : 1.0;", "double c = 1.0;"),
+    ("M16", "src/transform.c", "horizontal flip writes the row upside down",
+     "IMG_AT(dst, src->width - 1 - x, y) = IMG_AT(src, x, y);",
+     "IMG_AT(dst, src->width - 1 - x, src->height - 1 - y) = IMG_AT(src, x, y);"),
+    ("M17", "src/intensity.c", "negative uses 255 instead of the image's maxval",
+     "dst->pixels[i] = (unsigned char)(src->maxval - src->pixels[i]);",
+     "dst->pixels[i] = (unsigned char)clamp_int(255 - src->pixels[i], 0, src->maxval);"),
+    ("M18", "src/intensity.c", "contrast stretch has no guard for a constant image (division by zero)",
+     "    if (hi <= lo) {\n        /* constant (or nearly constant) image",
+     "    if (0) {\n        /* constant (or nearly constant) image"),
+    ("M19", "src/session.c", "reset is not recorded on the undo stack (cannot be undone)",
+     "    if (!stack_push(s->undo, &s->undo_count, s->current, &s->history.pipeline, \"reset\")) {\n        image_free(copy);\n        set_error(err, errlen, \"out of memory\");\n        return 0;\n    }",
+     "    image_free(s->current);"),
+    ("M20", "src/image_io.c", "P2 writer leaves out the last pixel",
+     "        for (i = 0; ok && i < count; i++) {\n            char num[8];",
+     "        for (i = 0; ok && i + 1 < count; i++) {\n            char num[8];"),
+]
+# Note: "PSNR returns 10*log10(MAX^2/0)" instead of the explicit infinity is
+# NOT a useful mutant: in IEEE arithmetic it also yields +infinity, so no test
+# can tell the two programs apart (an "equivalent mutant").
+
+MODULES = [
+    "util", "image", "image_io", "transform", "intensity", "filter", "edge", "lbp", "noise",
+    "metrics", "history", "ops", "session", "script", "samples", "experiment", "viewer", "ui",
+    "memcheck",
+]
+
+
+def find_vcvars():
+    vswhere = os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                           "Microsoft Visual Studio", "Installer", "vswhere.exe")
+    if not os.path.exists(vswhere):
+        sys.exit("error: vswhere.exe not found - Visual Studio Build Tools are required")
+    path = subprocess.run([vswhere, "-latest", "-products", "*", "-requires",
+                           "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property",
+                           "installationPath"], capture_output=True, text=True).stdout.strip()
+    vcvars = os.path.join(path, "VC", "Auxiliary", "Build", "vcvars64.bat")
+    if not os.path.exists(vcvars):
+        sys.exit("error: vcvars64.bat not found")
+    return vcvars
+
+
+def copy_project(work):
+    if os.path.exists(work):
+        shutil.rmtree(work)
+    for d in ("src", "tests", "data", "scripts"):
+        shutil.copytree(os.path.join(PROJECT, d), os.path.join(work, d),
+                        ignore=shutil.ignore_patterns("out"))
+
+
+def build_and_test(work, vcvars):
+    sources = " ".join(f"src\\{m}.c" for m in MODULES)
+    cmd = (f'call "{vcvars}" >nul 2>nul && cd /d "{work}" && '
+           f'cl /nologo /std:c11 /O2 /D_CRT_SECURE_NO_WARNINGS /Isrc {sources} tests\\test_main.c '
+           f'/Fe:test_runner.exe user32.lib gdi32.lib >build.log 2>&1 && '
+           f'.\\test_runner.exe --imgproc none.exe > run.log 2>&1')
+    subprocess.run(cmd, shell=True, cwd=work)
+    log = os.path.join(work, "run.log")
+    if not os.path.exists(log) or os.path.getsize(log) == 0:
+        return None
+    text = open(log, encoding="utf-8", errors="replace").read()
+    total = re.search(r"of (\d+) tests passed", text)
+    fails = [f for f in re.findall(r"\[FAIL\] (T\d+)", text) if f not in ("T75", "T76", "T77")]
+    return {"failed": fails, "total": int(total.group(1)) if total else 0}
+
+
+def main():
+    vcvars = find_vcvars()
+    work = os.path.join(tempfile.gettempdir(), "imgproc_mutation")
+    results = []
+    copy_project(work)
+    base = build_and_test(work, vcvars)
+    if base is None or base["failed"]:
+        sys.exit(f"error: the unmodified project does not pass its tests: {base}")
+    print(f"baseline: all {base['total'] - 3} unit/robustness tests pass")
+    for mid, path, desc, old, new in MUTANTS:
+        copy_project(work)
+        p = os.path.join(work, path)
+        text = open(p, encoding="utf-8").read()
+        if text.count(old) != 1:
+            print(f"{mid}: pattern not found in {path} - update the mutant")
+            results.append((mid, path, desc, None))
+            continue
+        open(p, "w", encoding="utf-8", newline="\n").write(text.replace(old, new))
+        r = build_and_test(work, vcvars)
+        fails = None if r is None else r["failed"]
+        print(f"{mid}: {desc}: {'BUILD FAILED' if fails is None else (', '.join(fails) or 'NOT CAUGHT')}")
+        results.append((mid, path, desc, fails))
+    shutil.rmtree(work, ignore_errors=True)
+
+    caught = sum(1 for r in results if r[3])
+    out = os.path.join(PROJECT, "docs", "MUTATION_TESTING.md")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write("# Mutation testing\n\n")
+        f.write("Generated by `python tools/mutation_test.py`. Each mutant is one deliberate, realistic "
+                "bug inserted into a copy of the code; the test suite is then built and run. A mutant is "
+                "*caught* when at least one test fails. End-to-end tests T75-T77 are not run here.\n\n")
+        f.write(f"**{caught} of {len(results)} mutants caught.**\n\n")
+        f.write("| Mutant | File | Bug | Failing tests |\n|---|---|---|---|\n")
+        for mid, path, desc, fails in results:
+            cell = "build failed" if fails is None else (", ".join(fails) if fails else "**not caught**")
+            f.write(f"| {mid} | `{path}` | {desc} | {cell} |\n")
+    print(f"\n{caught} of {len(results)} mutants caught - written to {out}")
+    return 0 if caught == len(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

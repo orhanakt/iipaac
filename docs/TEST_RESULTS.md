@@ -2,7 +2,7 @@
 
 Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is an actual result produced by running the implementation.
 
-**77 of 77 tests passed.**
+**82 of 82 tests passed.**
 
 | ID | Category | Test | Input | Expected | Actual | Result |
 |---|---|---|---|---|---|---|
@@ -22,8 +22,8 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T14 | file I/O | maxval 0 rejected | maxval_zero.pgm | load rejected with explanatory message | invalid maximum gray value 0 (must be 1..255) | PASS |
 | T15 | file I/O | 16-bit maxval reported as unsupported | maxval_16bit.pgm | load rejected with explanatory message | maximum gray value 65535 means a 16-bit PGM; only 1..255 is supported | PASS |
 | T16 | file I/O | Incomplete header detected | header_incomplete.pgm | load rejected with explanatory message | header is incomplete: maxval is missing | PASS |
-| T17 | file I/O | Save P2 and reload: pixels unchanged | 64x48 scene | identical size, maxval, pixels | identical=1 | PASS |
-| T18 | file I/O | Save P5 (binary, ext.) and reload: pixels unchanged | 64x48 scene | identical, format P5 | identical=1 | PASS |
+| T17 | file I/O | Save P2 and reload: pixels unchanged | 64x48 scene | identical size, maxval, pixels | identical=1  | PASS |
+| T18 | file I/O | Save P5 (binary, ext.) and reload: pixels unchanged | 64x48 scene | identical, format P5 | identical=1  | PASS |
 | T19 | file I/O | maxval 15 preserved through save/reload | 2x2, maxval 15 | maxval 15, pixels 0,5,10,15 | maxval=15 | PASS |
 | T20 | file I/O | Truncated binary P5 data detected | P5 4x4 with 6 bytes | load rejected: missing pixel data | missing pixel data: expected 16 bytes, found only 6 | PASS |
 | T21 | geometry | Four 90-degree rotations restore the original | 37x23 image | identical to original; intermediate size 23x37 | equal=1, after one: 23x37 | PASS |
@@ -75,11 +75,16 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T67 | session | [ext] Redo re-applies the undone operation | redo | pipeline 3, last 'sobel' | pipeline=3 | PASS |
 | T68 | session | Failed operation leaves image and history unchanged | crop 50 30 20 20 on 60x40 | error; image and pipeline unchanged | crop rectangle x=50 y=30 w=20 h=20 lies outside the 60x40 image | PASS |
 | T69 | session | Reset restores the original; reset itself can be undone | reset, undo | after reset: original, empty pipeline; after undo: 3 ops again | reset ok=1 pipeline after undo=3 | PASS |
-| T70 | session | Exported history replays to the identical image | history.txt via script | replay succeeds, image identical | identical=1 | PASS |
+| T70 | session | Exported history replays to the identical image | history.txt via script | replay succeeds, image identical | identical=1  | PASS |
 | T71 | session | Invalid commands rejected by the parser | 'blur 3', 'gaussian 5', 'median three' | unknown op; wrong parameter count; not an integer | unknown operation 'blur' (type 'ops' or 'help' for the list) / wrong number of parameters; usage: gaussian K SIGMA | PASS |
 | T72 | robustness | P2 file with Windows CRLF line endings and a comment | crlf_windows.pgm | 3x2, pixels 1,2,3,4,5,255 | 1,2,3,4,5,255 | PASS |
 | T73 | robustness | Loader fuzz test: 3000 corrupted / random files | mutated P2/P5 files, random bytes | no crash; every file gives a valid image or an error message | 465 accepted as valid, 2535 rejected with a message, 0 invalid outcomes | PASS |
 | T74 | robustness | 4000 random commands (often invalid), undo, redo, reset | random op names and parameters on a 24x18 image | no crash, image always valid, history replay always reproduces the image | 369 applied, 3055 rejected, 0 invalid states, 80/80 replays identical | PASS |
 | T75 | end-to-end | Completion standard via the real menu (invalid input mixed in) | load unfamiliar P5 -> median 3 -> contrast -> Sobel -> threshold -> undo -> bad crop -> save -> exit | exit code 0; saved image = median+contrast+Sobel computed directly; errors reported | exit=0, saved=yes, identical=1 | PASS |
-| T76 | end-to-end | History exported from the menu replays to the saved image | e2e_history.txt | script runs; image identical | identical=1 | PASS |
+| T76 | end-to-end | History exported from the menu replays to the saved image | e2e_history.txt | script runs; image identical | identical=1  | PASS |
 | T77 | end-to-end | Input ends in the middle of a menu dialog (EOF) | load, open filter menu, then EOF | program exits cleanly with code 0, no endless loop | exit=0 | PASS |
+| T78 | geometry | Crop touching the right/bottom border is accepted, one pixel more is not | 20x10: x=16 w=4 (ends at 20); x=17 w=4 (ends at 21) | first 4x4 with last pixel = src(19,9); second rejected | edge crop accepted, overflowing crop rejected | PASS |
+| T79 | LBP | Ties: neighbour equal to the centre gives bit 1 | 3x3 all 50; [50 49 50; 50 50 51; 50 49 50] | codes 255 and 187 (10111011) | codes 255 and 187 | PASS |
+| T80 | session | A new operation after undo clears the redo stack | negative, undo, flip h, redo | redo refused ('nothing to redo'); pipeline = [flip h] | redo nothing to redo, pipeline length 1 | PASS |
+| T81 | intensity | Hand-calculated histogram equalization | [10 10; 20 30] | 0,0,128,255 (cdf_min = 2, N = 4) | 0,0,128,255 | PASS |
+| T82 | intensity | Negative uses the image's own maxval (15) | [0 5 15], maxval 15 | 15,10,0 and maxval 15 | 15,10,0 | PASS |

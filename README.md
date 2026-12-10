@@ -150,13 +150,13 @@ User interaction, core processing and file handling live in separate modules:
 | `src/samples.c/.h` | deterministic sample-image generator |
 | `src/viewer.c/.h` | ASCII preview and Win32 side-by-side image window |
 | `src/memcheck.c/.h` | leak / heap-corruption report for `build.bat memcheck` builds |
-| `tests/test_main.c` | 77 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
+| `tests/test_main.c` | 82 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
 
 ---
 
 ## 5. Testing
 
-`.\build.bat test` (or `make test`) runs **77 tests**: normal, boundary and invalid-input
+`.\build.bat test` (or `make test`) runs **82 tests**: normal, boundary and invalid-input
 cases. They cover every example the specification requires:
 
 | Required test | Test IDs |
@@ -188,6 +188,14 @@ actual result and PASS/FAIL for every test.
 | T75 | the **completion standard** through the real menu: the program is started with piped input, loads an unseen P5 image, applies median → contrast → Sobel → threshold, undoes, tries an invalid crop, saves and exits; the saved file equals the result computed directly with the library |
 | T76 | the history exported from that menu session replays to the same image |
 | T77 | input that ends in the middle of a dialog (EOF) makes the program exit cleanly |
+| T78–T82 | added after mutation testing: crop exactly at the border, LBP ties, redo cleared by a new operation, hand-calculated equalization, negative with maxval 15 |
+
+### Mutation testing (how good are the tests?)
+
+`python tools/mutation_test.py` inserts 20 realistic bugs one at a time (off-by-one bounds, `>`
+instead of `>=`, a forgotten line, a missing normalisation, …), rebuilds and runs the tests. The
+first run found four bugs that no test detected; tests T78–T82 were written for them, and the
+current result is **20 of 20 bugs detected** (`docs/MUTATION_TESTING.md`).
 
 ### Memory check
 
@@ -281,7 +289,16 @@ statistics (median, entropy), ASCII histogram, sample-image generator.
 
 ---
 
-## 8. Still to be done by the group
+## 8. Design document and demonstration practice
+
+* `docs/DESIGN.md` — module map, data structures, memory ownership rules, step-by-step traces
+  of a menu action, a script line, undo and loading, and every algorithm.
+* `docs/LIVE_TASK_PRACTICE.md` — explain/trace questions with answers, eight small modification
+  tasks and a bug-hunting exercise for the individual demonstration.
+
+---
+
+## 9. Still to be done by the group
 
 The specification also asks for items that only the students can produce:
 the **technical report** (10–15 pages), the **demonstration video**, the **contribution

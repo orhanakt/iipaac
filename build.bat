@@ -16,9 +16,6 @@ setlocal
 set "PROJECT=%~dp0"
 cd /d "%PROJECT%"
 if /i "%~1"=="clean" goto clean
-rem vcvars64.bat fails when the current folder contains non-ASCII characters,
-rem so the Visual Studio environment is set up from %TEMP% first.
-cd /d "%TEMP%"
 
 where cl >nul 2>nul
 if not errorlevel 1 goto have_cl

@@ -156,7 +156,7 @@ static void test_file_io(void)
                "3x2, maxval 255, pixels 0,128,255,10,20,30",
                img != NULL && img->width == 3 && img->height == 2 && img->maxval == 255 &&
                pixels_match(img, expect, 6),
-               img ? "%dx%d max %d: %s" : "%s", img ? img->width : 0, img ? img->height : 0,
+               "%dx%d max %d: %s", img ? img->width : 0, img ? img->height : 0,
                img ? img->maxval : 0, img ? buf : err);
         image_free(img);
     }
@@ -178,14 +178,14 @@ static void test_file_io(void)
     ok = img != NULL && pgm_save(img, OUT "roundtrip_p2.pgm", PGM_FORMAT_P2, err, sizeof err);
     back = ok ? pgm_load(OUT "roundtrip_p2.pgm", NULL, err, sizeof err) : NULL;
     record("file I/O", "Save P2 and reload: pixels unchanged", "64x48 scene",
-           "identical size, maxval, pixels", image_equal(img, back), back ? "identical=%d" : "%s",
-           back ? image_equal(img, back) : 0, err);
+           "identical size, maxval, pixels", image_equal(img, back), "identical=%d %s",
+           back ? image_equal(img, back) : 0, back ? "" : err);
     image_free(back);
     ok = img != NULL && pgm_save(img, OUT "roundtrip_p5.pgm", PGM_FORMAT_P5, err, sizeof err);
     back = ok ? pgm_load(OUT "roundtrip_p5.pgm", &fmt, err, sizeof err) : NULL;
     record("file I/O", "Save P5 (binary, ext.) and reload: pixels unchanged", "64x48 scene",
            "identical, format P5", image_equal(img, back) && fmt == PGM_FORMAT_P5,
-           back ? "identical=%d" : "%s", back ? image_equal(img, back) : 0, err);
+           "identical=%d %s", back ? image_equal(img, back) : 0, back ? "" : err);
     image_free(back);
     image_free(img);
 
@@ -734,7 +734,7 @@ static void test_session(void)
            "image = after 2 ops, pipeline 'median 3, contrast', log records undo",
            image_equal(s.current, after2) && s.history.pipeline.count == 2 &&
            strcmp(sl_last(&s.history.pipeline), "contrast") == 0 && strstr(sl_last(&s.history.log), "undo") != NULL,
-           "pipeline=%lu last=%s", (unsigned long)s.history.pipeline.count, sl_last(&s.history.pipeline));
+           "pipeline=%lu last=%s", (unsigned long)s.history.pipeline.count, sl_last(&s.history.pipeline) ? sl_last(&s.history.pipeline) : "-");
     session_redo(&s, label, sizeof label, err, sizeof err);
     record("session", "[ext] Redo re-applies the undone operation", "redo", "pipeline 3, last 'sobel'",
            s.history.pipeline.count == 3 && strcmp(sl_last(&s.history.pipeline), "sobel") == 0,
@@ -769,7 +769,7 @@ static void test_session(void)
         replay_ok = script_run_file(&r, OUT "history.txt", &ctx, err, sizeof err);
         record("session", "Exported history replays to the identical image", "history.txt via script",
                "replay succeeds, image identical", replay_ok && image_equal(r.current, expected),
-               replay_ok ? "identical=%d" : "%s", replay_ok ? image_equal(r.current, expected) : 0, err);
+               "identical=%d %s", replay_ok ? image_equal(r.current, expected) : 0, replay_ok ? "" : err);
         session_free(&r);
         image_free(expected);
     }
@@ -1011,8 +1011,15 @@ static void test_end_to_end(void)
     int rc;
 
     if (g_imgproc == NULL || !util_file_exists(g_imgproc)) {
-        record("end-to-end", "Interactive session through the menu", "menu_input.txt",
-               "program available", 0, "%s not found (build imgproc first)", g_imgproc ? g_imgproc : "imgproc");
+        /* three entries, so the numbering of later tests stays the same */
+        static const char *names[3] = { "Completion standard via the real menu (invalid input mixed in)",
+                                        "History exported from the menu replays to the saved image",
+                                        "Input ends in the middle of a menu dialog (EOF)" };
+        int k;
+        for (k = 0; k < 3; k++) {
+            record("end-to-end", names[k], "-", "program available", 0, "%s not found (build imgproc first)",
+                   g_imgproc ? g_imgproc : "imgproc");
+        }
         return;
     }
     /* an image the program has never seen: generated here, saved as P5 */
@@ -1069,7 +1076,7 @@ static void test_end_to_end(void)
         ok = script_run_file(&r, OUT "e2e_history.txt", &ctx, err, sizeof err);
         record("end-to-end", "History exported from the menu replays to the saved image", "e2e_history.txt",
                "script runs; image identical", ok && image_equal(r.current, expected),
-               ok ? "identical=%d" : "%s", ok ? image_equal(r.current, expected) : 0, err);
+               "identical=%d %s", ok ? image_equal(r.current, expected) : 0, ok ? "" : err);
         session_free(&r);
     }
 
@@ -1082,6 +1089,90 @@ static void test_end_to_end(void)
 
     image_free(expected);
     image_free(src);
+}
+
+/* ------------------------------------------------------------------ */
+/* Tests added after mutation testing (tools/mutation_test.py) showed   */
+/* that these deliberate bugs were not detected by any earlier test.   */
+/* ------------------------------------------------------------------ */
+
+static void test_mutation_gaps(void)
+{
+    char err[ERR_LEN] = "", label[128];
+
+    /* crop exactly up to the right/bottom border is valid, one more is not */
+    {
+        Image *m = sample_texture(20, 10);
+        Image *edge = transform_crop(m, 16, 6, 4, 4, err, sizeof err);
+        Image *over = transform_crop(m, 17, 6, 4, 4, err, sizeof err);
+        record("geometry", "Crop touching the right/bottom border is accepted, one pixel more is not",
+               "20x10: x=16 w=4 (ends at 20); x=17 w=4 (ends at 21)", "first 4x4 with last pixel = src(19,9); second rejected",
+               edge != NULL && IMG_AT(edge, 3, 3) == IMG_AT(m, 19, 9) && over == NULL,
+               "edge crop %s, overflowing crop %s", edge ? "accepted" : "rejected", over ? "accepted" : "rejected");
+        image_free(edge);
+        image_free(over);
+        image_free(m);
+    }
+    /* LBP: a neighbour EQUAL to the centre sets its bit (s(x) = 1 for x >= 0) */
+    {
+        static const int v[9] = { 50, 50, 50, 50, 50, 50, 50, 50, 50 };
+        static const int w2[9] = { 50, 49, 50, 50, 50, 51, 50, 49, 50 };
+        Image *flat = make_image(3, 3, 255, v), *mixed = make_image(3, 3, 255, w2);
+        unsigned char c1 = lbp_code_at(flat, 1, 1), c2 = lbp_code_at(mixed, 1, 1);
+        /* mixed: TL=50 T=49 TR=50 R=51 BR=50 B=49 BL=50 L=50 -> 1,0,1,1,1,0,1,1 = 187 */
+        record("LBP", "Ties: neighbour equal to the centre gives bit 1", "3x3 all 50; [50 49 50; 50 50 51; 50 49 50]",
+               "codes 255 and 187 (10111011)", c1 == 255 && c2 == 187, "codes %d and %d", c1, c2);
+        image_free(flat);
+        image_free(mixed);
+    }
+    /* a new operation after undo must discard the redo stack */
+    {
+        Session s;
+        Op op;
+        int redo_ok;
+        session_init(&s);
+        session_set_image(&s, sample_scene(16, 12), "redo-test", err, sizeof err);
+        op_parse_line("negative", &op, err, sizeof err);
+        session_apply(&s, &op, err, sizeof err);
+        session_undo(&s, label, sizeof label, err, sizeof err);
+        op_parse_line("flip h", &op, err, sizeof err);
+        session_apply(&s, &op, err, sizeof err);
+        redo_ok = session_redo(&s, label, sizeof label, err, sizeof err);
+        record("session", "A new operation after undo clears the redo stack", "negative, undo, flip h, redo",
+               "redo refused ('nothing to redo'); pipeline = [flip h]",
+               !redo_ok && s.redo_count == 0 && s.history.pipeline.count == 1 &&
+               strcmp(sl_last(&s.history.pipeline), "flip h") == 0,
+               "redo %s, pipeline length %lu", redo_ok ? "accepted" : err, (unsigned long)s.history.pipeline.count);
+        session_free(&s);
+    }
+    /* hand-calculated histogram equalization */
+    {
+        /* values 10,10,20,30: cdf 2,3,4, cdf_min = 2, N = 4
+           out = round((cdf - 2) / (4 - 2) * 255) -> 0, 0, 128 (127.5), 255 */
+        static const int v[4] = { 10, 10, 20, 30 };
+        static const int ex[4] = { 0, 0, 128, 255 };
+        char buf[64];
+        Image *m = make_image(2, 2, 255, v);
+        Image *eq = intensity_equalize(m, err, sizeof err);
+        format_pixels(eq, buf, sizeof buf);
+        record("intensity", "Hand-calculated histogram equalization", "[10 10; 20 30]",
+               "0,0,128,255 (cdf_min = 2, N = 4)", pixels_match(eq, ex, 4), "%s", buf);
+        image_free(eq);
+        image_free(m);
+    }
+    /* negative of an image whose maxval is below 255 */
+    {
+        static const int v[3] = { 0, 5, 15 };
+        static const int ex[3] = { 15, 10, 0 };
+        char buf[64];
+        Image *m = make_image(3, 1, 15, v);
+        Image *neg = intensity_negative(m, err, sizeof err);
+        format_pixels(neg, buf, sizeof buf);
+        record("intensity", "Negative uses the image's own maxval (15)", "[0 5 15], maxval 15",
+               "15,10,0 and maxval 15", pixels_match(neg, ex, 3) && neg->maxval == 15, "%s", buf);
+        image_free(neg);
+        image_free(m);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1120,8 +1211,11 @@ int main(int argc, char **argv)
     int i, passed = 0;
     const char *md = NULL;
     memcheck_begin("test_runner");
+    /* unbuffered: if a test ever crashes, the output shows the last finished test */
+    setvbuf(stdout, NULL, _IONBF, 0);
 #ifdef _WIN32
-    /* cmd.exe only finds a program in a non-ASCII folder with an explicit ".\" */
+    /* explicit ".\": cmd.exe skips the current folder when the environment
+       variable NoDefaultCurrentDirectoryInExePath is set */
     g_imgproc = ".\\imgproc.exe";
 #else
     g_imgproc = "./imgproc";
@@ -1149,6 +1243,7 @@ int main(int argc, char **argv)
     test_session();
     test_robustness();
     test_end_to_end();
+    test_mutation_gaps();
     for (i = 0; i < g_count; i++) {
         passed += g_results[i].pass;
     }

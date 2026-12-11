@@ -393,9 +393,16 @@ statistics (median, entropy), ASCII histogram, sample-image generator.
 
 ---
 
-## 9. Still to be done by the group
+## 9. Report, contributions and submission
 
-The specification also asks for items that only the students can produce:
-the **technical report** (10–15 pages), the **demonstration video**, the **contribution
-table**, the **AI-use statement** and a **version-control history**. See
-`docs/SUBMISSION_CHECKLIST.md` for templates.
+Group: **Orhan Aktürk** (240201009) and **Havana Sinem Mülayim** (230201023).
+
+| Deliverable | File |
+|---|---|
+| Technical report | `CS3005_Project1_Report.pdf` (source: `report/CS3005_Project1_Report.html`) |
+| Test document | `CS3005_Project1_Test_Document.pdf` (from `docs/TEST_RESULTS.md`, `docs/MEMORY_CHECK.md`, `docs/MUTATION_TESTING.md`) |
+| Contribution table and AI-use statement | `CS3005_Project1_Contributions_and_AI_Use.pdf` (from `docs/CONTRIBUTIONS.md`, `docs/AI_USE_STATEMENT.md`) |
+| Demonstration video | submitted separately (video link) |
+
+`python tools/make_submission.py` prints the three PDFs with Microsoft Edge and builds the
+submission folder `submission/CS3005_Project1_240201009_230201023/`.

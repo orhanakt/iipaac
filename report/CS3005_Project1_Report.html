@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CS3005 Term Project 1 - Technical Report</title>
+<style>
+  @page {
+    size: A4;
+    margin: 22mm 20mm 20mm 20mm;
+    @bottom-center { content: counter(page); font: 10pt "Times New Roman", serif; color: #000; }
+  }
+  @page :first { @bottom-center { content: none; } }
+  html { font-size: 11pt; }
+  body { font-family: "Times New Roman", Times, serif; line-height: 1.35; color: #000; margin: 0; }
+  h2 { font-size: 13.5pt; font-weight: bold; margin: 16pt 0 6pt; break-after: avoid; }
+  h3 { font-size: 11.5pt; font-weight: bold; margin: 10pt 0 4pt; break-after: avoid; }
+  p { margin: 0 0 6pt; text-align: justify; }
+  ul, ol { margin: 0 0 6pt; padding-left: 20pt; }
+  li { margin-bottom: 2pt; text-align: justify; }
+  code { font-family: "Courier New", Courier, monospace; font-size: 0.88em; }
+  pre { font-family: "Courier New", Courier, monospace; font-size: 8.6pt; line-height: 1.25; margin: 4pt 0 8pt 12pt; white-space: pre-wrap; break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 3pt 0 9pt; font-size: 9pt; line-height: 1.25; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th, td { border: 0.5pt solid #000; padding: 2pt 4pt; vertical-align: top; text-align: left; }
+  th { font-weight: bold; background: #e6e6e6; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  tr.sub td { font-style: italic; }
+  .best { font-weight: bold; }
+  figure { margin: 6pt 0 10pt; break-inside: avoid; text-align: center; }
+  figure img { max-width: 100%; }
+  figcaption { font-size: 9.5pt; margin-top: 3pt; text-align: center; }
+  .tcap { font-size: 9.5pt; margin: 8pt 0 2pt; text-align: center; break-after: avoid; }
+  .pagebreak { break-before: page; }
+  .titleblock { text-align: center; padding-top: 45mm; }
+  .titleblock .course { font-size: 13pt; }
+  .titleblock h1 { font-size: 20pt; font-weight: bold; margin: 14pt 0 6pt; line-height: 1.25; }
+  .titleblock .subtitle { font-size: 13pt; margin-bottom: 28mm; }
+  .titleblock table { width: 62%; margin: 0 auto 22mm; font-size: 11.5pt; }
+  .titleblock td, .titleblock th { padding: 4pt 8pt; text-align: center; background: none; }
+  .titleblock .meta { font-size: 11pt; line-height: 1.6; }
+  .abstract { margin: 16mm 6mm 0; font-size: 10.5pt; text-align: justify; }
+  .toc { columns: 2; column-gap: 20pt; margin: 4pt 0 0; padding-left: 18pt; }
+  .toc li { margin-bottom: 1pt; }
+  .two { display: flex; gap: 12pt; }
+  .two > * { flex: 1; }
+  .small { font-size: 9.5pt; }
+  .stages { display: flex; gap: 4pt; justify-content: center; margin-top: 2pt; }
+  .stages div { flex: 1; font-size: 8.5pt; text-align: center; }
+  .stages img { width: 100%; display: block; margin-bottom: 2pt; }
+  .ai p { margin-bottom: 4pt; }
+</style>
+</head>
+<body>
+
+<!-- ============================== TITLE PAGE ============================== -->
+<div class="titleblock">
+  <div class="course">CS3005 Term Project</div>
+  <h1>Interactive Image Processing and<br>Analysis Application in C</h1>
+  <div class="subtitle">Project 1 &mdash; Technical Report</div>
+  <table>
+    <thead><tr><th>Student</th><th>Student ID</th></tr></thead>
+    <tbody>
+      <tr><td>Orhan Akt&uuml;rk</td><td>240201009</td></tr>
+      <tr><td>Havana Sinem M&uuml;layim</td><td>230201023</td></tr>
+    </tbody>
+  </table>
+  <div class="meta">
+    Program: <code>imgproc</code> (C11, no external libraries)<br>
+    Repository: https://github.com/orhanakt/iipaac<br>
+    December 2026
+  </div>
+</div>
+<div class="abstract">
+  <p><b>Abstract</b> &mdash; We developed <code>imgproc</code>, a console application in C that loads grayscale PGM images
+  (ASCII P2 and binary P5), applies sequences of geometric, intensity, filtering, edge-detection and texture
+  operations with multi-level undo/redo, analyses images with statistics, histograms and quality metrics, and saves the
+  results. A replayable operation history, script and batch modes and an optional Windows graphical interface share one
+  operation table. Correctness is checked by 109 automated tests (all passing), a memory check of every program mode
+  (0 leaked blocks) and mutation testing (39 of 39 inserted bugs detected). In the required experiment, mean and median filters
+  were compared on three images at 5%, 10% and 20% salt-and-pepper noise with 10 noise seeds each. The median filter
+  removed impulse noise far better than the mean filter, and the 3&times;3 median kept detail better than the 5&times;5
+  median. The 5&times;5 median gave the highest average PSNR at 10% and 20% noise only because of the smooth test
+  image.</p>
+</div>
+
+<!-- ============================== CONTENTS ============================== -->
+<div class="pagebreak"></div>
+<h2 style="margin-top:0">Contents</h2>
+<ol class="toc">
+  <li>Introduction and requirements</li>
+  <li>Architecture</li>
+  <li>Data structures and memory management</li>
+  <li>Algorithms</li>
+  <li>User interfaces</li>
+  <li>Testing and validation</li>
+  <li>Experimental evaluation</li>
+  <li>Canny threshold study</li>
+  <li>Limitations and future work</li>
+  <li>Individual contributions</li>
+  <li>AI-use statement</li>
+  <li>Conclusion</li>
+  <li style="list-style:none">References</li>
+  <li style="list-style:none">Appendix A &ndash; Reproducing the results</li>
+  <li style="list-style:none">Appendix B &ndash; Per-image experiment results</li>
+  <li style="list-style:none">Appendix C &ndash; Submission contents</li>
+</ol>
+
+<!-- ============================== 1 ============================== -->
+<h2>1. Introduction and requirements</h2>
+<p>The project asks for a console application that loads grayscale images, applies image-processing operations in a
+sequence within one session, lets the user compare processed results with the original, and saves the results. The
+required processing must be implemented in C by the students. The work must also contain systematic correctness testing and an
+experiment on how design choices (filter type and neighbourhood size) affect quality and speed.</p>
+<p>We implemented everything in plain C (C11 with MSVC, C99 with gcc/clang) without external libraries: 23 source files
+and 22 headers in <code>src/</code> (about 8,900 lines) and a test program of about 1,950 lines. Table 1 maps the
+requirement groups of the specification to the implementation.</p>
+
+<div class="tcap">Table 1. Requirements and where they are met</div>
+<table>
+<thead><tr><th style="width:26%">Requirement group</th><th>Implementation</th><th style="width:17%">Main tests</th></tr></thead>
+<tbody>
+<tr><td>Image representation, PGM loading/saving</td><td><code>Image</code> struct; P2 and P5 (extension) parser with comments, irregular whitespace, CRLF; precise error messages; header <code>maxval</code> preserved</td><td>T01&ndash;T20, T72&ndash;T73, T89</td></tr>
+<tr><td>Geometric transformations</td><td>enlarge (nearest neighbour), reduce (block averaging, <em>discard</em> or <em>reject</em> policy), rotate 90/180/270, flip, crop; bilinear resize and arbitrary rotation (extensions)</td><td>T21&ndash;T31, T78, T84, T106&ndash;T107</td></tr>
+<tr><td>Intensity operations, histogram, statistics</td><td>negative, brightness, contrast stretch, threshold, equalization; Otsu and adaptive threshold (extension); min/max/mean/std.&nbsp;dev./median/entropy; 256-bin histogram with CSV export</td><td>T32&ndash;T39, T81&ndash;T82, T85, T93</td></tr>
+<tr><td>Spatial filtering</td><td>mean, Gaussian, median for any odd size; replicated borders; never in place</td><td>T40&ndash;T47</td></tr>
+<tr><td>Edge detection</td><td>Sobel, Prewitt (strength or binary map), complete Canny pipeline with intermediate stages</td><td>T48&ndash;T53</td></tr>
+<tr><td>Texture analysis (LBP)</td><td>basic LBP image and normalised histogram, L1 distance; rotation-invariant and uniform LBP (extension)</td><td>T54&ndash;T59, T79</td></tr>
+<tr><td>Session, undo, history, comparison</td><td>original kept unchanged; 32-level undo and redo; undoable reset; history exported as a runnable script; compare with original (MSE, PSNR, SSIM, difference image)</td><td>T65&ndash;T71, T80, T92</td></tr>
+<tr><td>Noise and quality metrics</td><td>reproducible salt-and-pepper noise (exact density, own PRNG); MSE, PSNR with &ldquo;perfect reconstruction&rdquo; when MSE&nbsp;=&nbsp;0</td><td>T60&ndash;T64</td></tr>
+<tr><td>Experiment and Canny study</td><td><code>imgproc --experiment</code>: 3 images &times; 3 densities &times; 10 seeds, paired hypothesis tests; Canny with four settings</td><td>T94&ndash;T95; Section 7&ndash;8</td></tr>
+<tr><td>General C requirements</td><td>structures, dynamic memory, separate modules, input validation, checked allocations and file operations, all memory released, <code>/W4 /WX</code> and <code>-Wall -Wextra -Wpedantic -Werror</code> clean</td><td>memory check, CI</td></tr>
+</tbody>
+</table>
+<p>The specification's completion standard requires that a user can load an unfamiliar valid image, apply a sequence of operations, undo one,
+save the result and reproduce the experiments. Test T75 runs exactly this scenario automatically through the real menu, with invalid
+input mixed in, and compares the saved file with the result computed directly by the library.</p>
+
+<!-- ============================== 2 ============================== -->
+<h2>2. Architecture</h2>
+<p>The program is organised in layers (Figure 1). A layer uses only the layers below it, and the include graph has no cycles. The
+specification requires user interaction, core processing and file handling to be separate. We kept this strictly: the processing modules
+(<code>transform</code>, <code>intensity</code>, <code>filter</code>, <code>edge</code>, <code>lbp</code>, <code>noise</code>,
+<code>metrics</code>) and the data modules never print and never read input. Each processing function takes a
+<code>const Image *</code> and returns a newly allocated image or a number, so every operation can be tested without the menu.</p>
+
+<figure>
+<svg viewBox="0 0 700 300" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Times New Roman, serif" font-size="11">
+  <defs>
+    <marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#000000"/></marker>
+  </defs>
+  <g font-size="9.5" fill="#000000" font-weight="600">
+    <text x="6" y="34">USER</text><text x="6" y="46">INTERACTION</text>
+    <text x="6" y="106">SESSION</text>
+    <text x="6" y="152">OPERATION</text><text x="6" y="164">TABLE</text>
+    <text x="6" y="212">PROCESSING</text>
+    <text x="6" y="268">DATA / FILES</text>
+  </g>
+  <!-- front ends -->
+  <rect x="90" y="14" width="190" height="46" rx="5" fill="#ffffff" stroke="#000000"/>
+  <text x="185" y="32" text-anchor="middle" font-weight="600">ui.c &#183; input.c &#183; viewer.c</text>
+  <text x="185" y="48" text-anchor="middle" fill="#000000">console menus, validated input, display</text>
+  <rect x="290" y="14" width="120" height="46" rx="5" fill="#ffffff" stroke="#000000"/>
+  <text x="350" y="32" text-anchor="middle" font-weight="600">gui.c (optional)</text>
+  <text x="350" y="48" text-anchor="middle" fill="#000000">Win32 window</text>
+  <rect x="420" y="14" width="125" height="46" rx="5" fill="#ffffff" stroke="#000000"/>
+  <text x="482" y="32" text-anchor="middle" font-weight="600">script.c</text>
+  <text x="482" y="48" text-anchor="middle" fill="#000000">commands, scripts, batch</text>
+  <rect x="555" y="14" width="138" height="46" rx="5" fill="#ffffff" stroke="#000000"/>
+  <text x="624" y="32" text-anchor="middle" font-weight="600">experiment.c &#183; stats.c</text>
+  <text x="624" y="48" text-anchor="middle" fill="#000000">experiment driver, CI tests</text>
+  <!-- session -->
+  <rect x="90" y="82" width="300" height="38" rx="5" fill="#ffffff" stroke="#000000"/>
+  <text x="240" y="98" text-anchor="middle" font-weight="600">session.c &#183; history.c</text>
+  <text x="240" y="113" text-anchor="middle" fill="#000000">original / current image, undo &amp; redo stacks, pipeline + log</text>
+  <!-- ops -->
+  <rect x="90" y="140" width="455" height="34" rx="5" fill="#ffffff" stroke="#000000"/>
+  <text x="317" y="155" text-anchor="middle" font-weight="600">ops.c &#8212; one table for every operation</text>
+  <text x="317" y="168" text-anchor="middle" fill="#000000">text &#8644; Op &#8644; processing function, expected result size</text>
+  <!-- processing -->
+  <g>
+    <rect x="90" y="196" width="76" height="30" rx="4" fill="#ffffff" stroke="#000000"/><text x="128" y="215" text-anchor="middle">transform</text>
+    <rect x="172" y="196" width="76" height="30" rx="4" fill="#ffffff" stroke="#000000"/><text x="210" y="215" text-anchor="middle">intensity</text>
+    <rect x="254" y="196" width="66" height="30" rx="4" fill="#ffffff" stroke="#000000"/><text x="287" y="215" text-anchor="middle">filter</text>
+    <rect x="326" y="196" width="60" height="30" rx="4" fill="#ffffff" stroke="#000000"/><text x="356" y="215" text-anchor="middle">edge</text>
+    <rect x="392" y="196" width="52" height="30" rx="4" fill="#ffffff" stroke="#000000"/><text x="418" y="215" text-anchor="middle">lbp</text>
+    <rect x="450" y="196" width="58" height="30" rx="4" fill="#ffffff" stroke="#000000"/><text x="479" y="215" text-anchor="middle">noise</text>
+    <rect x="514" y="196" width="72" height="30" rx="4" fill="#ffffff" stroke="#000000"/><text x="550" y="215" text-anchor="middle">metrics</text>
+  </g>
+  <!-- data -->
+  <rect x="90" y="250" width="200" height="38" rx="5" fill="#ffffff" stroke="#000000"/>
+  <text x="190" y="266" text-anchor="middle" font-weight="600">image.c</text>
+  <text x="190" y="281" text-anchor="middle" fill="#000000">Image structure, allocation, copy</text>
+  <rect x="300" y="250" width="245" height="38" rx="5" fill="#ffffff" stroke="#000000"/>
+  <text x="422" y="266" text-anchor="middle" font-weight="600">image_io.c</text>
+  <text x="422" y="281" text-anchor="middle" fill="#000000">PGM P2/P5 load &amp; save, BMP, CSV</text>
+  <rect x="555" y="250" width="138" height="38" rx="5" fill="#ffffff" stroke="#000000"/>
+  <text x="624" y="266" text-anchor="middle" font-weight="600">util.c &#183; memcheck.c</text>
+  <text x="624" y="281" text-anchor="middle" fill="#000000">errors, paths, debug heap</text>
+  <!-- arrows -->
+  <g stroke="#000000" stroke-width="1.3" marker-end="url(#ar)" fill="none">
+    <line x1="185" y1="60" x2="185" y2="80"/>
+    <line x1="350" y1="60" x2="330" y2="80"/>
+    <line x1="460" y1="60" x2="380" y2="82"/>
+    <line x1="240" y1="120" x2="240" y2="138"/>
+    <line x1="317" y1="174" x2="317" y2="194"/>
+    <line x1="624" y1="60" x2="590" y2="194"/>
+    <line x1="317" y1="226" x2="317" y2="248"/>
+  </g>
+</svg>
+<figcaption>Figure 1. Layers and modules of <code>imgproc</code>. Arrows point from a module to the modules it calls.</figcaption>
+</figure>
+
+<p><code>ops.c</code> holds the most important design decision. It contains one table (<code>OP_TABLE</code>) that describes every operation once:
+its name, parameter count and kinds, usage text and category. The console menu, the command prompt, script files, batch mode, the
+history export and the graphical interface all build operations through this table and all apply them with the same function,
+<code>session_apply</code>. As a result, <code>median 3</code> means exactly the same thing everywhere, and an exported history can
+always be replayed to the identical image (tests T70, T74, T76). Adding a new operation needs one table row and one <code>case</code>.</p>
+<p><code>experiment.c</code> is a driver like <code>script.c</code>. It calls the processing functions, measures and writes result
+files, but contains no image-processing algorithm itself. The statistics used for the hypothesis tests (mean, sample standard
+deviation, Student-t critical values, confidence intervals) are in <code>stats.c</code> and have hand-calculated tests (T94, T95).</p>
+
+<!-- ============================== 3 ============================== -->
+<h2>3. Data structures and memory management</h2>
+<h3>3.1 Main structures</h3>
+<pre>typedef struct {
+    int width, height;          /* &gt; 0, at most 65535 each, width*height &lt;= 10^8 */
+    int maxval;                 /* 1..255, preserved from the file              */
+    unsigned char *pixels;      /* width*height values, row-major                */
+} Image;
+
+typedef struct {                /* simplified; full definition in src/session.h  */
+    Image *original, *current;  /* the original is never modified                */
+    UndoEntry undo[32], redo[32]; /* image + pipeline before each action         */
+    int undo_count, redo_count, dirty;  /* dirty = unsaved changes               */
+    History history;            /* replayable pipeline + chronological log       */
+} Session;</pre>
+<p>An <code>Image</code> stores its pixels in one row-major block, so pixel (x, y) is at index <code>y&middot;width&nbsp;+&nbsp;x</code>;
+the index is computed in <code>size_t</code> to avoid <code>int</code> overflow (macro <code>IMG_AT</code>). <code>unsigned char</code> is enough because
+<code>maxval</code>&nbsp;&le;&nbsp;255. Intermediate values that need a sign or fractions (gradients, Gaussian smoothing, SSIM sums)
+use separate <code>double</code> buffers, as the specification recommends.
+An operation is an <code>Op</code> (type, parameter count, up to five parameters). An <code>UndoEntry</code> stores the image <em>and</em> the pipeline as they were before an action. Restoring both together keeps the
+history exact after undo, redo and reset. <code>History</code> keeps two growable string lists: the
+<em>pipeline</em> (the operations that turn the original into the current image, which changes with undo) and the <em>log</em> (everything
+that happened, which never shrinks). Smaller structures include <code>Histogram</code> (256 bins), <code>ImageStats</code>,
+<code>CannyStages</code> (optional copies of each Canny stage), <code>QualityMetrics</code>, <code>Rng</code> (64-bit generator state)
+and <code>ExperimentConfig</code>.</p>
+
+<h3>3.2 Ownership rules</h3>
+<p>The program follows a small set of ownership rules:</p>
+<ul>
+<li>A function that returns <code>Image *</code> returns a <em>new</em> image owned by the caller. On failure it returns <code>NULL</code>,
+writes a message into a caller-supplied buffer and has already freed everything it allocated. Inputs are <code>const</code> and never modified.</li>
+<li>Handing an image to the session transfers ownership. <code>session_apply</code> stores the result as <code>current</code> and moves
+the old <code>current</code> onto the undo stack. Undo and redo only <em>move pointers</em> between <code>current</code> and the two stacks;
+nothing is copied, and a full stack frees its oldest entry. Memory is therefore bounded: at most 32&nbsp;+&nbsp;32&nbsp;+&nbsp;2 images per session.</li>
+<li>Functions with many buffers (for example <code>edge_canny</code> and <code>experiment_run</code>) set every pointer to <code>NULL</code> first and use one
+cleanup label that both the error path and the normal path pass through.</li>
+<li>Every <code>malloc</code>, <code>calloc</code>, <code>fopen</code> and <code>fwrite</code> is checked. Image sizes are validated
+<em>before</em> allocation (<code>image_size_ok</code>), so a crafted header cannot cause an overflowed allocation. Written files are closed with
+<code>util_close_checked</code>, which also reports earlier failed writes, so a full disk cannot silently truncate a result.</li>
+</ul>
+<p>Errors are reported through an <code>err</code> buffer. The user interface prints the message and continues, and no function calls
+<code>exit()</code> on an error. Every operation's result is also checked at run time against the size it must have (for example,
+<code>rotate 90</code> must swap width and height). A wrong size is reported as an internal error and the result is discarded (T86).</p>
+
+<!-- ============================== 4 ============================== -->
+<h2>4. Algorithms</h2>
+<p>N denotes the number of pixels, k the neighbourhood size and M the image's <code>maxval</code>. All neighbourhood operations
+use one boundary policy, <strong>replication</strong> (coordinates are clamped to the nearest border pixel). We chose it because zero padding
+darkens borders and reflection needs special cases. Replication also works for images smaller than the window, even 1&times;1 (T46).</p>
+
+<h3>4.1 File handling</h3>
+<p>The loader reads the two-byte identifier and describes unsupported formats (for example, &ldquo;P3 is an ASCII PPM (colour image)&rdquo;).
+It then reads width, height and maxval while skipping whitespace and <code>#</code> comments. Numbers are parsed digit by digit with a
+limit, so very large values cannot overflow. In P2, every missing, malformed or out-of-range pixel is reported with its row and column, and
+extra values after the last pixel are rejected (T89). P5 is read with one <code>fread</code> and a range check. The header's
+<code>maxval</code> is preserved: operations clamp to [0,&nbsp;M], so saving and reloading never changes a pixel (T17&ndash;T19).</p>
+
+<h3>4.2 Geometric and intensity operations</h3>
+<ul>
+<li><strong>Enlarge</strong> by factor f: nearest neighbour, <code>dst(x,y) = src(x/f, y/f)</code>. <strong>Reduce</strong> by d: average of each d&times;d block with
+rounding, <code>(sum + d&sup2;/2) / d&sup2;</code>. The specification allows both policies for sizes that are not divisible, and both are available: incomplete
+edge blocks are discarded by default (result &lfloor;w/d&rfloor;&times;&lfloor;h/d&rfloor;), and <code>reduce D reject</code> refuses such a divisor and leaves the image unchanged.</li>
+<li><strong>Rotate</strong> 90&deg; clockwise: <code>dst(h&minus;1&minus;y, x) = src(x, y)</code> (width and height swap). <strong>Flip</strong> and
+<strong>crop</strong> are index mappings; crop validates the rectangle before allocating anything.</li>
+<li><strong>Negative</strong> <code>M&minus;v</code>; <strong>brightness</strong> <code>clamp(v+o, 0, M)</code>; <strong>contrast stretch</strong>
+<code>round((v&minus;min)&middot;M/(max&minus;min))</code>, which returns an unchanged copy when max&nbsp;=&nbsp;min; <strong>threshold</strong> <code>v &ge; T &rarr; M</code>.</li>
+<li><strong>Histogram equalization</strong> <code>round((cdf(v)&minus;cdf<sub>min</sub>)&middot;M/(N&minus;cdf<sub>min</sub>))</code>, with the image unchanged when
+N&nbsp;=&nbsp;cdf<sub>min</sub> (constant image). No division by zero can occur (T35, T81).</li>
+</ul>
+
+<h3>4.3 Spatial filters</h3>
+<p>Every filter reads the unchanged source and writes a newly allocated image. Test T42 checks this with an impulse response, which
+in-place filtering would make asymmetric. The <strong>mean</strong> filter uses exact separable integer sums (row sums, then column sums),
+which costs O(Nk) instead of O(Nk&sup2;) and gives the same rounded result. The <strong>Gaussian</strong> filter uses a 1-D kernel
+<code>exp(&minus;i&sup2;/2&sigma;&sup2;)</code> normalised to sum 1 and applied along rows and then columns in <code>double</code>. The <strong>median</strong> copies the k&sup2;
+neighbours into a small array, sorts them with insertion sort and takes the middle element. This is the simplest correct method for small k, and its cost is visible in the
+timing results (Section&nbsp;7.4). The hand-calculated 3&times;3 examples in Table&nbsp;2 are tests T40 and T41.</p>
+<div class="tcap">Table 2. Hand-calculated filter example (input [10 20 30; 40 50 60; 70 80 90], replicated borders)</div>
+<table>
+<thead><tr><th>Filter</th><th>Expected output (row by row)</th><th>Program output</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>mean 3&times;3</td><td>23 30 37 / 43 50 57 / 63 70 77</td><td>23 30 37 / 43 50 57 / 63 70 77</td><td>PASS</td></tr>
+<tr><td>median 3&times;3</td><td>20 30 30 / 40 50 60 / 70 70 80</td><td>20 30 30 / 40 50 60 / 70 70 80</td><td>PASS</td></tr>
+</tbody>
+</table>
+
+<h3>4.4 Edge detection</h3>
+<p>The input is first mapped to 0&ndash;255, so thresholds have the same meaning for every <code>maxval</code>. Sobel and Prewitt share
+one function. The responses are divided by 4 (Sobel) and 3 (Prewitt), so the magnitude <code>&radic;(Gx&sup2;+Gy&sup2;)</code> equals the
+gray-level change per pixel, and a 0&rarr;255 step gives 255 (T48). Gradients are kept in <code>double</code>.
+The <strong>Canny</strong> detector [1] has five stages:</p>
+<ol>
+<li>Gaussian smoothing with kernel size 2&lceil;3&sigma;&rceil;+1.</li>
+<li>Sobel magnitude and direction <code>atan2(Gy, Gx)</code>.</li>
+<li>Non-maximum suppression along the direction, rounded to 0&deg;, 45&deg;, 90&deg; or 135&deg;. A pixel survives if it is &ge; the neighbour in front of it and &gt; the neighbour
+behind it. The asymmetry keeps exactly one pixel of a flat ridge, which gives one-pixel-thin edges (T52).</li>
+<li>Double threshold: pixels &ge; high are strong and pixels &ge; low are weak, with low&nbsp;&lt;&nbsp;high enforced (T51).</li>
+<li>Hysteresis as a flood fill: every strong pixel is pushed on a stack, and popping a pixel marks and pushes its unmarked weak 8-neighbours.
+A weak pixel therefore survives if it is connected to a strong pixel through a <em>chain of any length</em>, not only when it touches one directly
+(T53: a strong pixel plus a chain of six weak pixels survives, and an isolated weak pair is removed). Each pixel is pushed at most once, so the cost is O(N).</li>
+</ol>
+
+<h3>4.5 Local binary patterns</h3>
+<p>For each interior pixel, the eight neighbours are visited clockwise from the top-left, which is bit 7. A bit is 1 when the neighbour is
+&ge; the centre, so ties count as 1 (T79). For the 3&times;3 block [90 20 60; 10 50 80; 30 70 40] the bits are 1,0,1,1,0,1,0,0, so the code is
+<strong>180</strong> (T54). Border pixels get the value 0 in the LBP image and are left out of the normalised 256-bin histogram. Two textures are compared with the L1
+distance &sum;|h<sub>1</sub>&minus;h<sub>2</sub>| (range 0&ndash;2). A small distance means similar texture descriptors only, not the same object.
+As extensions, we added rotation-invariant codes (the smallest circular rotation, so 180&nbsp;&rarr;&nbsp;45) and uniform patterns [2,&nbsp;3], with chi-square
+and intersection distances. A 90&deg; rotation of the image leaves the rotation-invariant histogram unchanged (T58).</p>
+
+<h3>4.6 Noise, metrics and statistics</h3>
+<p>Salt-and-pepper noise changes <em>exactly</em> round(density&middot;N) distinct pixels, chosen with a partial Fisher&ndash;Yates shuffle.
+Half of them become 0 and half become M, and the clean image is never modified (T60, T61). The random generator is our own (splitmix64 seeding
+and xorshift64* [4,&nbsp;5]). Unlike <code>rand()</code>, it produces the same noise with every compiler, so a recorded seed reproduces a run exactly.
+MSE and PSNR&nbsp;=&nbsp;10&middot;log<sub>10</sub>(M&sup2;/MSE) are computed against the clean reference. When MSE&nbsp;=&nbsp;0, PSNR is reported as
+&ldquo;inf (perfect reconstruction)&rdquo; instead of dividing by zero (T63). SSIM [6] with 7&times;7 windows (computed with integral images) is
+an additional metric.</p>
+
+<!-- ============================== 5 ============================== -->
+<h2>5. User interfaces</h2>
+<p><strong>Console menu.</strong> The main menu has 20 entries: load and save, information, statistics and histogram, transformations, intensity, filters, edges,
+texture, noise and metrics, undo, redo, restore original, history, comparison with the original, view, command prompt, experiments, sample
+generation, batch and help. Its header always shows the file, size, maxval, number of applied operations, undo/redo depth and whether there
+are unsaved changes. All input goes through <code>input.c</code>, which re-asks until a whole number is in range and treats end of input
+as &ldquo;quit&rdquo; (T77). Before loading another image or exiting with unsaved changes, the program asks <em>save / discard / cancel</em>.
+Every dialog asks before overwriting an existing file (T90).</p>
+<p><strong>Command language, scripts and batch.</strong> The same text commands work at the command prompt (menu 16), in script files
+(<code>--script</code>) and in batch mode (<code>--batch</code>, with <code>$NAME</code>, <code>$IN</code> and <code>$OUT</code> substitution).
+The exported history is itself such a script: the pipeline as commands and the full log as comments. A failed command
+reports the line number and stops the script.</p>
+<p><strong>Graphical interface (optional).</strong> On Windows, <code>imgproc --gui</code> opens a Win32 window (Figure 2). It contains <em>no image
+processing</em>. Its parameter boxes are converted to the same token list that a script line produces and parsed by the same parser, and its
+buttons call the same session functions as the menu. The specification says a GUI does not replace any required functionality, so all features remain available in the console.</p>
+<figure>
+<img src="../docs/images/gui_main_window.png" style="width:92%">
+<figcaption>Figure 2. Optional graphical interface: original and current image side by side, histogram (bars: current, line: original),
+replayable pipeline, session log and statistics in the status bar. Screenshot taken by the automated GUI check.</figcaption>
+</figure>
+
+<!-- ============================== 6 ============================== -->
+<h2>6. Testing and validation</h2>
+<h3>6.1 Correctness tests</h3>
+<p><code>tests/test_main.c</code> calls the library functions directly and, for end-to-end tests, starts the real program with piped input.
+<code>build.bat test</code> (or <code>make test</code>) builds and runs all tests. It also writes <code>docs/TEST_RESULTS.md</code>, which
+lists the input, expected result, actual result and pass/fail status of every test. Every expected value was fixed in advance, and
+many come from hand calculation (filters, LBP, equalization, bilinear resize, adaptive threshold, SSIM, statistics).
+<strong>All 109 tests pass</strong>; the specification asks for at least 15. Table&nbsp;3 shows the distribution of the tests, and
+Table&nbsp;4 lists the tests that cover each example required by the specification.</p>
+<div class="two">
+<div>
+<div class="tcap">Table 3. Tests by category (109, all PASS)</div>
+<table>
+<thead><tr><th>Category</th><th class="n">Tests</th><th>Category</th><th class="n">Tests</th></tr></thead>
+<tbody>
+<tr><td>file I/O</td><td class="n">23</td><td>end-to-end (real program)</td><td class="n">6</td></tr>
+<tr><td>geometry</td><td class="n">14</td><td>edge</td><td class="n">6</td></tr>
+<tr><td>intensity</td><td class="n">10</td><td>optional extensions</td><td class="n">4</td></tr>
+<tr><td>extras beyond the spec.</td><td class="n">10</td><td>robustness / fuzzing</td><td class="n">3</td></tr>
+<tr><td>session (undo/redo/reset)</td><td class="n">8</td><td>noise</td><td class="n">3</td></tr>
+<tr><td>filter</td><td class="n">8</td><td>metrics, statistics</td><td class="n">2 + 2</td></tr>
+<tr><td>LBP</td><td class="n">7</td><td>GUI form, history</td><td class="n">2 + 1</td></tr>
+</tbody>
+</table>
+<p class="small">The suite contains normal cases (correct results), boundary cases (1&times;1 and 2&times;2 images, constant images, crop exactly at the border, maxval&nbsp;15, ties in LBP and adaptive
+threshold) and invalid inputs (bad files, parameters and commands).</p>
+</div>
+<div>
+<div class="tcap">Table 4. Required test examples</div>
+<table>
+<thead><tr><th>Required by the specification</th><th>Tests</th></tr></thead>
+<tbody>
+<tr><td>missing file, invalid PGM identifier</td><td>T01&ndash;T04</td></tr>
+<tr><td>comment lines, irregular whitespace</td><td>T05, T72</td></tr>
+<tr><td>invalid dimensions, out-of-range pixels</td><td>T06&ndash;T11, T14&ndash;T15</td></tr>
+<tr><td>constant-intensity image</td><td>T35, T45, T49</td></tr>
+<tr><td>image smaller than the neighbourhood</td><td>T46, T59</td></tr>
+<tr><td>invalid crop coordinates</td><td>T29, T68</td></tr>
+<tr><td>four 90&deg; rotations restore the image</td><td>T21</td></tr>
+<tr><td>negative twice restores the image</td><td>T32</td></tr>
+<tr><td>save and reload unchanged</td><td>T17&ndash;T19</td></tr>
+<tr><td>hand-calculated filtering</td><td>T40, T41</td></tr>
+<tr><td>hand-calculated LBP</td><td>T54&ndash;T56</td></tr>
+<tr><td>weak-edge chain in Canny hysteresis</td><td>T53</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<h3>6.2 Robustness and end-to-end tests</h3>
+<p>Some tests go beyond single examples. T73 feeds 3,000 corrupted or random files (mutated P2/P5 files and random bytes) to the loader. The loader
+must never crash, and each file must give either a valid image or an error message. T74 applies 4,000 random commands, most of them invalid, mixed with undo, redo and
+reset. The image must always stay valid, and replaying the recorded history must reproduce it. T75 is the completion standard through the real menu,
+and T76 replays the history exported in that session. T83 checks that the command prompt asks before a <code>load</code> discards unsaved work.</p>
+
+<h3>6.3 Memory check</h3>
+<p>The specification requires that all dynamically allocated memory is released. <code>build.bat memcheck</code> builds debug versions with the
+MSVC debug heap (<code>src/memcheck.c</code>) and runs 11 scenarios: all tests, a script, a failing script, batch mode with a missing input,
+the full experiment, sample generation, four menu sessions (normal, end of input, cancel, overwrite) and the GUI driven automatically. At exit
+each run lists every block that was never freed and checks the guard bytes around every block. All 11 scenarios report <strong>0 leaked blocks,
+heap intact</strong> (<code>docs/MEMORY_CHECK.md</code>). We also checked the checker with a deliberately broken program. It reported a missing
+<code>free</code> and a 4-byte write past the end of a buffer.</p>
+
+<h3>6.4 Mutation testing</h3>
+<p>Passing tests are only meaningful if the tests would fail when the code is wrong. <code>tools/mutation_test.py</code> inserts realistic bugs
+one at a time, rebuilds and runs the suite. Examples are <code>&gt;</code> instead of <code>&ge;</code> in the threshold, a median that takes the element after the middle, hysteresis
+that only keeps weak pixels touching a strong pixel, an unnormalised Gaussian kernel and a redo stack that is not cleared. In the first run, four of
+twenty mutants were <em>not</em> detected, and we wrote tests T78&ndash;T82 for them (crop exactly at the border, LBP ties, redo clearing,
+hand-calculated equalization, negative with maxval&nbsp;15). The current result is <strong>39 of 39 mutants detected</strong> (<code>docs/MUTATION_TESTING.md</code>), including three GUI
+bugs that only the automated GUI check can see.</p>
+
+<h3>6.5 Builds and continuous integration</h3>
+<p>The MSVC build uses <code>/W4 /WX</code> (all warnings are errors). A GitHub Actions workflow runs on every push. It builds with gcc and clang
+using <code>-Wall -Wextra -Wpedantic -Wshadow -Werror</code>, runs all tests, one experiment and an AddressSanitizer + UndefinedBehaviorSanitizer
+build on Linux. On Windows, it runs the MSVC build, the tests and the memory check including the GUI. It also cross-compiles the Win32 code with MinGW and
+measures line coverage with gcov.</p>
+
+<!-- ============================== 7 ============================== -->
+<h2>7. Experimental evaluation</h2>
+<h3>7.1 Research question, hypotheses and variables</h3>
+<p><strong>Research question.</strong> How do filter type and neighbourhood size affect the removal of salt-and-pepper noise and the preservation
+of image detail? We wrote the hypotheses into <code>results/experiment_config.txt</code> <em>before</em> the main run:</p>
+<ul>
+<li><strong>H1.</strong> The median filter gives a higher PSNR than the mean filter of the same size at every density. Impulses are outliers that
+the median ignores, while the mean spreads them into the neighbourhood.</li>
+<li><strong>H2.</strong> For the median filter, 3&times;3 beats 5&times;5 in PSNR at 5% noise, because the larger window removes detail without removing
+more noise. 5&times;5 beats 3&times;3 at 20%, because a 3&times;3 window then often contains a majority of noisy pixels. No prediction is made for 10%.</li>
+<li><strong>H3.</strong> The 5&times;5 median destroys more detail than the 3&times;3 median, giving a higher MSE on the edge pixels of the clean image at every density.</li>
+</ul>
+<p><strong>Independent variables:</strong> filter type (mean, median; Gaussian with &sigma;&nbsp;=&nbsp;1 as an extension), neighbourhood size
+(3&times;3, 5&times;5), noise density (5%, 10%, 20%) and image. <strong>Dependent variables:</strong> MSE, PSNR, SSIM, MAE,
+<em>edge-region MSE</em> (MSE on the pixels whose Sobel magnitude in the clean image is &ge;&nbsp;20, which measures detail preservation),
+flat-region MSE (noise left in uniform areas) and processing time. <strong>Controlled:</strong> the same noisy image for every filter, recorded
+seeds, replicated borders, and the same machine and build for all timings.</p>
+<p><strong>Images.</strong> Three 256&times;256 images are generated deterministically by the program. <code>smooth</code> has only gradual intensity changes,
+<code>edges</code> has sharp shapes and thin bars, and <code>texture</code> has fine periodic texture. Together they span the range from content that
+filters cannot damage to content that every filter damages.</p>
+<p><strong>Method.</strong> For each image and density we generated 10 noisy images with independent seeds
+(seed&nbsp;=&nbsp;20261128&nbsp;+&nbsp;1000&middot;image&nbsp;+&nbsp;100&middot;density&nbsp;+&nbsp;s). Every filter configuration was applied to the <em>same</em>
+noisy image, so comparisons between filters are paired: the noise is identical and only the filter differs. Each time measurement is the mean of 3 runs
+(Intel Core i7-14700F, Windows 11, MSVC <code>/O2</code>). The run produced 630 measurement rows and 1,620 individual timings, all kept in
+<code>results/</code>. For each hypothesis we computed the paired differences, their mean and sample standard deviation, and the 95% confidence interval
+mean&nbsp;&plusmn;&nbsp;t<sub>0.975,n&minus;1</sub>&middot;sd/&radic;n. A hypothesis counts as <em>supported</em> only when the whole interval lies on the predicted side of zero.
+We re-ran the experiment on 11 December 2026 with the final program. All 630 quality values, all hypothesis results and all output images
+were identical to the stored results.</p>
+
+<h3>7.2 Results</h3>
+<p>Table&nbsp;5 gives the averages over all three images (n&nbsp;=&nbsp;30 per cell, 3 images &times; 10 seeds). Figure&nbsp;3 shows PSNR
+per image, and Appendix&nbsp;B gives the per-image tables.</p>
+<div class="tcap">Table 5. Results over all images (mean &plusmn; sample standard deviation, n = 30 per cell). Bold: best PSNR per density.</div>
+<table>
+<thead><tr><th>Density</th><th>Filter</th><th>Size</th><th class="n">PSNR (dB)</th><th class="n">SSIM</th><th class="n">Edge-region MSE</th><th class="n">Time (ms)</th></tr></thead>
+<tbody>
+<tr class="sub"><td>5%</td><td><em>noisy input</em></td><td>&ndash;</td><td class="n">18.29 &plusmn; 0.64</td><td class="n">0.447 &plusmn; 0.253</td><td class="n">1060 &plusmn; 194</td><td class="n">&ndash;</td></tr>
+<tr><td></td><td>mean</td><td>3&times;3</td><td class="n">22.46 &plusmn; 4.35</td><td class="n">0.495 &plusmn; 0.037</td><td class="n">2057 &plusmn; 1067</td><td class="n">0.59 &plusmn; 0.21</td></tr>
+<tr><td></td><td>mean</td><td>5&times;5</td><td class="n">22.65 &plusmn; 7.15</td><td class="n">0.489 &plusmn; 0.284</td><td class="n">3192 &plusmn; 1769</td><td class="n">0.79 &plusmn; 0.28</td></tr>
+<tr><td></td><td>median</td><td>3&times;3</td><td class="n best">36.78 &plusmn; 17.26</td><td class="n">0.848 &plusmn; 0.211</td><td class="n">508 &plusmn; 90</td><td class="n">2.58 &plusmn; 1.27</td></tr>
+<tr><td></td><td>median</td><td>5&times;5</td><td class="n">33.05 &plusmn; 20.18</td><td class="n">0.742 &plusmn; 0.332</td><td class="n">2565 &plusmn; 1289</td><td class="n">9.70 &plusmn; 4.34</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>3&times;3</td><td class="n">22.85 &plusmn; 3.71</td><td class="n">0.527 &plusmn; 0.047</td><td class="n">1544 &plusmn; 736</td><td class="n">0.69 &plusmn; 0.22</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>5&times;5</td><td class="n">23.06 &plusmn; 4.85</td><td class="n">0.527 &plusmn; 0.079</td><td class="n">1847 &plusmn; 876</td><td class="n">0.93 &plusmn; 0.34</td></tr>
+<tr class="sub"><td>10%</td><td><em>noisy input</em></td><td>&ndash;</td><td class="n">15.29 &plusmn; 0.63</td><td class="n">0.312 &plusmn; 0.234</td><td class="n">2076 &plusmn; 308</td><td class="n">&ndash;</td></tr>
+<tr><td></td><td>mean</td><td>3&times;3</td><td class="n">20.80 &plusmn; 3.27</td><td class="n">0.379 &plusmn; 0.046</td><td class="n">2261 &plusmn; 1148</td><td class="n">0.59 &plusmn; 0.19</td></tr>
+<tr><td></td><td>mean</td><td>5&times;5</td><td class="n">21.35 &plusmn; 5.78</td><td class="n">0.402 &plusmn; 0.224</td><td class="n">3288 &plusmn; 1822</td><td class="n">0.80 &plusmn; 0.31</td></tr>
+<tr><td></td><td>median</td><td>3&times;3</td><td class="n">30.68 &plusmn; 11.41</td><td class="n">0.832 &plusmn; 0.225</td><td class="n">847 &plusmn; 96</td><td class="n">2.86 &plusmn; 1.29</td></tr>
+<tr><td></td><td>median</td><td>5&times;5</td><td class="n best">31.89 &plusmn; 19.37</td><td class="n">0.719 &plusmn; 0.358</td><td class="n">2891 &plusmn; 1359</td><td class="n">10.95 &plusmn; 4.18</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>3&times;3</td><td class="n">21.01 &plusmn; 2.74</td><td class="n">0.407 &plusmn; 0.097</td><td class="n">1772 &plusmn; 821</td><td class="n">0.68 &plusmn; 0.24</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>5&times;5</td><td class="n">21.43 &plusmn; 3.73</td><td class="n">0.414 &plusmn; 0.033</td><td class="n">2029 &plusmn; 957</td><td class="n">0.92 &plusmn; 0.32</td></tr>
+<tr class="sub"><td>20%</td><td><em>noisy input</em></td><td>&ndash;</td><td class="n">12.29 &plusmn; 0.64</td><td class="n">0.210 &plusmn; 0.166</td><td class="n">4174 &plusmn; 645</td><td class="n">&ndash;</td></tr>
+<tr><td></td><td>mean</td><td>3&times;3</td><td class="n">18.73 &plusmn; 2.40</td><td class="n">0.277 &plusmn; 0.073</td><td class="n">2673 &plusmn; 1321</td><td class="n">0.61 &plusmn; 0.22</td></tr>
+<tr><td></td><td>mean</td><td>5&times;5</td><td class="n">19.73 &plusmn; 4.50</td><td class="n">0.302 &plusmn; 0.156</td><td class="n">3466 &plusmn; 1920</td><td class="n">0.80 &plusmn; 0.28</td></tr>
+<tr><td></td><td>median</td><td>3&times;3</td><td class="n">24.37 &plusmn; 6.36</td><td class="n">0.775 &plusmn; 0.230</td><td class="n">1732 &plusmn; 628</td><td class="n">3.38 &plusmn; 1.21</td></tr>
+<tr><td></td><td>median</td><td>5&times;5</td><td class="n best">29.92 &plusmn; 17.75</td><td class="n">0.694 &plusmn; 0.381</td><td class="n">3554 &plusmn; 1774</td><td class="n">12.48 &plusmn; 3.63</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>3&times;3</td><td class="n">18.74 &plusmn; 2.02</td><td class="n">0.301 &plusmn; 0.114</td><td class="n">2245 &plusmn; 1017</td><td class="n">0.70 &plusmn; 0.26</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>5&times;5</td><td class="n">19.37 &plusmn; 2.79</td><td class="n">0.305 &plusmn; 0.047</td><td class="n">2401 &plusmn; 1137</td><td class="n">0.96 &plusmn; 0.40</td></tr>
+</tbody>
+</table>
+<p class="small">Edge-region MSE is averaged over the <code>edges</code> and <code>texture</code> images (the <code>smooth</code> image has no edge pixels).
+The large standard deviations come mainly from the differences <em>between</em> the three images; within one image the spread over seeds is small (Appendix&nbsp;B).</p>
+
+<figure>
+<img src="../results/plots/1_psnr_vs_density.png" style="width:100%">
+<figcaption>Figure 3. PSNR against noise density for each image (mean over 10 seeds).</figcaption>
+</figure>
+
+<div class="tcap">Table 6. Hypothesis tests (paired differences on the same noisy images, 95% confidence intervals)</div>
+<table>
+<thead><tr><th>ID</th><th>Difference</th><th>Density</th><th class="n">n</th><th class="n">Mean &plusmn; sd</th><th>95% CI</th><th class="n">A&nbsp;&gt;&nbsp;B</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>H1</td><td>PSNR median3 &minus; mean3</td><td>5%</td><td class="n">30</td><td class="n">+14.32 &plusmn; 12.99</td><td>[+9.47, +19.17]</td><td class="n">30/30</td><td>supported</td></tr>
+<tr><td>H1</td><td>PSNR median3 &minus; mean3</td><td>10%</td><td class="n">30</td><td class="n">+9.87 &plusmn; 8.19</td><td>[+6.82, +12.93]</td><td class="n">30/30</td><td>supported</td></tr>
+<tr><td>H1</td><td>PSNR median3 &minus; mean3</td><td>20%</td><td class="n">30</td><td class="n">+5.64 &plusmn; 4.07</td><td>[+4.12, +7.16]</td><td class="n">30/30</td><td>supported</td></tr>
+<tr><td>H1</td><td>PSNR median5 &minus; mean5</td><td>5%</td><td class="n">30</td><td class="n">+10.40 &plusmn; 13.06</td><td>[+5.53, +15.28]</td><td class="n">30/30</td><td>supported</td></tr>
+<tr><td>H1</td><td>PSNR median5 &minus; mean5</td><td>10%</td><td class="n">30</td><td class="n">+10.54 &plusmn; 13.61</td><td>[+5.46, +15.62]</td><td class="n">20/30</td><td>supported</td></tr>
+<tr><td>H1</td><td>PSNR median5 &minus; mean5</td><td>20%</td><td class="n">30</td><td class="n">+10.19 &plusmn; 13.26</td><td>[+5.24, +15.14]</td><td class="n">20/30</td><td>supported</td></tr>
+<tr><td>H2</td><td>PSNR median5 &minus; median3</td><td>5%</td><td class="n">30</td><td class="n">&minus;3.72 &plusmn; 5.37</td><td>[&minus;5.73, &minus;1.72]</td><td class="n">3/30</td><td>supported (3&times;3 better)</td></tr>
+<tr><td>H2</td><td>PSNR median5 &minus; median3</td><td>10%</td><td class="n">30</td><td class="n">+1.21 &plusmn; 8.82</td><td>[&minus;2.08, +4.51]</td><td class="n">10/30</td><td>no prediction; no clear difference</td></tr>
+<tr><td>H2</td><td>PSNR median5 &minus; median3</td><td>20%</td><td class="n">30</td><td class="n">+5.55 &plusmn; 11.73</td><td>[+1.17, +9.93]</td><td class="n">10/30</td><td>supported (5&times;5 better)</td></tr>
+<tr><td>H3</td><td>Edge MSE median5 &minus; median3</td><td>5%</td><td class="n">20</td><td class="n">+2056.6 &plusmn; 1369.9</td><td>[+1415.5, +2697.8]</td><td class="n">20/20</td><td>supported</td></tr>
+<tr><td>H3</td><td>Edge MSE median5 &minus; median3</td><td>10%</td><td class="n">20</td><td class="n">+2044.1 &plusmn; 1277.5</td><td>[+1446.2, +2641.9]</td><td class="n">20/20</td><td>supported</td></tr>
+<tr><td>H3</td><td>Edge MSE median5 &minus; median3</td><td>20%</td><td class="n">20</td><td class="n">+1822.0 &plusmn; 1153.0</td><td>[+1282.4, +2361.6]</td><td class="n">20/20</td><td>supported</td></tr>
+</tbody>
+</table>
+<p class="small">&ldquo;A&nbsp;&gt;&nbsp;B&rdquo; counts the paired comparisons in which the first term of the difference was larger. H3 uses only the two images that contain edge pixels (n&nbsp;=&nbsp;20).</p>
+
+<figure>
+<img src="../results/plots/6_visual_comparison.png" style="width:86%">
+<figcaption>Figure 4. Representative clean, noisy (20%) and filtered images (seed index 0). Full-resolution PGM/BMP files for every
+image, density and filter are in <code>results/images/</code>.</figcaption>
+</figure>
+
+<h3>7.3 Noise removal versus detail preservation</h3>
+<p>Figure&nbsp;5 plots the two goals against each other. The horizontal axis shows the noise left in flat regions, and the vertical axis shows the error on
+edge pixels, which measures the detail lost. The <strong>mean filter</strong> fails on both axes. It does not remove impulses but spreads each one over
+the window, which produces the grey &ldquo;dirt&rdquo; visible in Figure&nbsp;4, and it blurs every edge. On the <code>edges</code> image at 5% noise,
+the mean 3&times;3 filter <em>increased</em> the edge-region MSE from 1233 (noisy input) to 3097. On the <code>texture</code> image, both mean filters
+gave a lower PSNR than the unfiltered noisy image (18.04 and 16.29 dB against 18.62 dB at 5%). The Gaussian filter (extension) behaves like a
+slightly gentler mean filter.</p>
+<p>The <strong>median filter</strong> removes isolated impulses almost completely, because a minority of extreme values cannot become the middle element.
+The neighbourhood size controls the trade-off. The 3&times;3 median keeps thin structures, while the 5&times;5 median removes structures
+narrower than about half its window. This is visible in Figure&nbsp;4: in the <code>edges</code> image the thin bars break up, and in the
+<code>texture</code> image the fine pattern turns into flat patches. In exchange, the 5&times;5 window still finds a clean majority when many pixels are noisy.
+At 20% noise, the 3&times;3 median leaves visible impulses in the <code>smooth</code> image (32.61 dB), while the 5&times;5 median removes them
+(54.42 dB).</p>
+<figure>
+<img src="../results/plots/3_tradeoff.png" style="width:100%">
+<figcaption>Figure 5. Noise left (flat-region MSE) against detail lost (edge-region MSE). The lower left is better. Mean over the <code>edges</code> and
+<code>texture</code> images and all seeds.</figcaption>
+</figure>
+<p>The best filter therefore depends on the image content more than on the noise density. By average PSNR over all images, the program reports median 3&times;3 as best at 5% and median
+5&times;5 at 10% and 20%. However, the per-image results (Appendix&nbsp;B) show that median 3&times;3 is the best filter on the <code>edges</code> and <code>texture</code>
+images at <em>every</em> density, and median 5&times;5 is the best only on the <code>smooth</code> image. SSIM, which is more sensitive to structure, agrees.
+Median 3&times;3 has the highest average SSIM at all three densities (0.848, 0.832 and 0.775). We would recommend median 3&times;3 for images with detail and
+median 5&times;5 only for smooth content with heavy noise.</p>
+
+<h3>7.4 Do the observations support the hypotheses?</h3>
+<p><strong>H1 is supported</strong> at every density for both sizes, but not for every image. For 3&times;3 the median won all 90 paired comparisons. For
+5&times;5 at 10% and 20% it won only 20 of 30. The 10 losses are all on the <code>texture</code> image, where the 5&times;5 median destroys the
+texture so badly that it scores slightly below the 5&times;5 mean (16.03 against 16.17 dB at 10%). The confidence interval is still positive because
+the gains on the other two images are large.</p>
+<p><strong>H2 is supported by our pre-stated criterion, but its explanation is only partly confirmed.</strong> At 5% the 3&times;3 median was better in 27 of 30 cases, as
+predicted. At 20% the mean difference is positive (+5.55 dB, CI [+1.17, +9.93]), but the 5&times;5 median was better in only 10 of 30 comparisons. All of these
+were on the <code>smooth</code> image, where the gain is very large (+21.8 dB). On <code>edges</code> and <code>texture</code>, the 3&times;3 median stayed better even at
+20% (22.99 against 19.92 dB and 17.51 against 15.42 dB). The predicted mechanism, a 3&times;3 window often having a noisy majority, does occur
+(visible residual impulses), but at 20% density it outweighs the detail loss only when the image has no detail to lose. A density above 20% would probably be needed
+to see the reversal on detailed images.</p>
+<p><strong>H3 is supported</strong> clearly and consistently. The 5&times;5 median had a higher edge-region MSE in all 60 paired comparisons, by about 1,800&ndash;2,100 on average,
+and the interval is far from zero at every density.</p>
+<p><strong>Processing time</strong> (Figure&nbsp;6). Mean and Gaussian filtering took 0.6&ndash;1.0&nbsp;ms per 256&times;256 image, independent of the noise density.
+The median took 2.6&ndash;3.4&nbsp;ms (3&times;3) and 9.7&ndash;12.5&nbsp;ms (5&times;5), and it became slower as the density grew and was slowest on <code>texture</code> (up to 17&nbsp;ms).
+This matches our implementation: insertion sort does more work when the window contains disordered values, and the sorting cost grows with k&sup2; values
+per window. The median is about 4&ndash;6 times slower than the mean at 3&times;3 and about 12&ndash;16 times slower at 5&times;5. This is acceptable for interactive use at
+these sizes, but it would matter for large windows (see Section&nbsp;9).</p>
+<figure>
+<img src="../results/plots/4_time.png" style="width:62%">
+<figcaption>Figure 6. Processing time per filter configuration (mean of 3 timing runs, averaged over images and seeds).</figcaption>
+</figure>
+
+<!-- ============================== 8 ============================== -->
+<h2>8. Canny threshold study</h2>
+<p>As the specification asks, we applied Canny with different settings to one image (<code>data/scene.pgm</code>, 320&times;240). The scene contains a
+building with windows, a triangle, a bright ellipse on a light sky and a textured ground. Figure&nbsp;7 and Table&nbsp;7 show the results, and Figure&nbsp;8 shows the intermediate
+stages for the setting we found best. All images are in <code>results/canny/</code>.</p>
+<figure>
+<img src="../results/plots/7_canny_thresholds.png" style="width:100%">
+<figcaption>Figure 7. Canny edge detection on the same image with four settings (thresholds in gray levels per pixel).</figcaption>
+</figure>
+<figure>
+<div class="stages">
+  <div><img src="../results/canny/scene_input.bmp">input</div>
+  <div><img src="../results/canny/scene_stage1_smoothed.bmp">1. Gaussian smoothing</div>
+  <div><img src="../results/canny/scene_stage2_magnitude.bmp">2. gradient magnitude</div>
+  <div><img src="../results/canny/scene_stage3_nonmax.bmp">3. non-maximum suppression</div>
+  <div><img src="../results/canny/scene_stage4_weak_strong.bmp">4. weak (grey) / strong (white)</div>
+  <div><img src="../results/canny/scene_canny_s1.4_l10_h25.bmp">5. after hysteresis</div>
+</div>
+<figcaption>Figure 8. Intermediate stages of our Canny implementation for &sigma;&nbsp;=&nbsp;1.4, low&nbsp;10, high&nbsp;25, saved with
+<code>canny_stages</code>. Weak pixels that are not connected to a strong pixel disappear in the last step.</figcaption>
+</figure>
+<div class="tcap">Table 7. Canny settings and edge pixels found</div>
+<table>
+<thead><tr><th class="n">&sigma;</th><th class="n">Low</th><th class="n">High</th><th class="n">Edge pixels</th><th class="n">% of image</th><th>Observation</th></tr></thead>
+<tbody>
+<tr><td class="n">1.4</td><td class="n">3</td><td class="n">8</td><td class="n">11,285</td><td class="n">14.69</td><td>the ground texture is detected as a dense mesh of false edges</td></tr>
+<tr><td class="n">1.4</td><td class="n">10</td><td class="n">25</td><td class="n">1,989</td><td class="n">2.59</td><td>clean, closed outlines of the building, windows, triangle, ellipse and horizon</td></tr>
+<tr><td class="n">1.4</td><td class="n">25</td><td class="n">50</td><td class="n">1,320</td><td class="n">1.72</td><td>low-contrast boundaries (ellipse, triangle, part of the horizon) are lost</td></tr>
+<tr><td class="n">2.5</td><td class="n">10</td><td class="n">25</td><td class="n">1,734</td><td class="n">2.26</td><td>smoother, rounded outlines; small square windows become rounded; the ellipse is lost</td></tr>
+</tbody>
+</table>
+<p>The high threshold decides which boundaries are <em>seeded</em> as strong edges. When it is too low, texture becomes edges, and when it is too high,
+real low-contrast boundaries disappear. The low threshold, through hysteresis, decides how far an edge is followed. With 10/25 the
+outlines are closed, because weak pixels along a boundary are kept as long as they are connected to a strong pixel. A larger &sigma; suppresses texture and noise before the
+gradient is computed, but it also lowers the gradient of soft boundaries and rounds corners. With &sigma;&nbsp;=&nbsp;2.5 the ellipse falls below the high
+threshold that found it at &sigma;&nbsp;=&nbsp;1.4. For this scene, &sigma;&nbsp;=&nbsp;1.4 with thresholds 10/25 gave the best result.</p>
+
+<!-- ============================== 9 ============================== -->
+<h2>9. Limitations and future work</h2>
+<ul>
+<li><strong>Formats.</strong> 16-bit PGM (<code>maxval</code>&nbsp;&gt;&nbsp;255) and colour images are rejected with a clear message rather than supported.</li>
+<li><strong>Median speed.</strong> The median uses insertion sort, so its cost per pixel grows quickly with k. Large windows (11&times;11 and up) on large images
+are slow. A histogram-based running median (Huang's algorithm) would make the cost almost independent of k.</li>
+<li><strong>Experimental design.</strong> The pooled hypothesis tests treat the 30 paired differences (3 images &times; 10 seeds) as one sample, but the
+three images behave very differently. Their sd values are dominated by between-image variation, and a pooled verdict can hide an image on which the
+hypothesis fails (Section&nbsp;7.4). A better design would use more images of each kind and test hypotheses per image class. The test images
+are synthetic and only 256&times;256. The time measurements come from one machine.</li>
+<li><strong>Metrics.</strong> PSNR rewards the smooth image very strongly (values near 60&nbsp;dB) and dominates averages over images. SSIM and the
+edge-region MSE give a more balanced picture and should be reported next to PSNR.</li>
+<li><strong>Platform.</strong> The graphical viewer and the graphical interface exist only on Windows (Win32 API). On Linux and macOS the console menu
+and the ASCII preview are used. In scripts, <code>#</code> starts a comment, so file names containing <code>#</code> cannot be used there.</li>
+<li><strong>Future work.</strong> Adaptive (switching) median filters that only replace detected impulses, which should combine the noise removal of
+5&times;5 with the detail preservation of 3&times;3. Further possibilities are Gaussian-noise experiments, multi-scale LBP, and a portable GUI.</li>
+</ul>
+
+<!-- ============================== 10 ============================== -->
+<h2>10. Individual contributions</h2>
+<p>We divided the main responsibility by module, following the division suggested in the specification. Each module was reviewed by the
+other student, and we did integration, testing, the experiment, the report and the demonstration together. Both of us worked with the whole
+program, and <code>docs/DESIGN.md</code> and <code>docs/LIVE_TASK_PRACTICE.md</code> were written so that either of us can explain or change any part of it.
+Development was recorded in the Git repository (https://github.com/orhanakt/iipaac). The same table is provided as <code>docs/CONTRIBUTIONS.md</code>
+and in <code>CS3005_Project1_Contributions_and_AI_Use.pdf</code>.</p>
+<div class="tcap">Table 8. Contribution table (A = Orhan Akt&uuml;rk, 240201009; B = Havana Sinem M&uuml;layim, 230201023)</div>
+<table>
+<thead><tr><th style="width:31%">Task or module</th><th style="width:9%">Main</th><th style="width:9%">Reviewer</th><th>Evidence (source files, tests, results)</th></tr></thead>
+<tbody>
+<tr><td>Image structure, PGM P2/P5 loading and saving, BMP/CSV export</td><td>A</td><td>B</td><td><code>image.c</code>, <code>image_io.c</code>; T01&ndash;T20, T72&ndash;T73, T88&ndash;T89, T93, T102</td></tr>
+<tr><td>Geometric transformations</td><td>A</td><td>B</td><td><code>transform.c</code>; T21&ndash;T31, T78, T84, T105&ndash;T107</td></tr>
+<tr><td>Intensity operations, histogram, statistics</td><td>A</td><td>B</td><td><code>intensity.c</code>; T32&ndash;T39, T81&ndash;T82, T85, T96&ndash;T97, T104</td></tr>
+<tr><td>Session, undo/redo, history export</td><td>A</td><td>B</td><td><code>session.c</code>, <code>history.c</code>; T65&ndash;T71, T80, T92</td></tr>
+<tr><td>Console menu and validated input</td><td>A</td><td>B</td><td><code>ui.c</code>, <code>input.c</code>; T75&ndash;T77, T83, T90&ndash;T91</td></tr>
+<tr><td>Optional graphical interface and viewer</td><td>A</td><td>B</td><td><code>gui.c</code>, <code>viewer.c</code>, <code>tools/gui_check.ps1</code>, <code>tools/viewer_check.ps1</code>; T108&ndash;T109</td></tr>
+<tr><td>Spatial filters</td><td>B</td><td>A</td><td><code>filter.c</code>; T40&ndash;T47, T98&ndash;T99</td></tr>
+<tr><td>Edge detection (Sobel, Prewitt, Canny)</td><td>B</td><td>A</td><td><code>edge.c</code>; T48&ndash;T53; <code>results/canny/</code></td></tr>
+<tr><td>LBP and texture comparison</td><td>B</td><td>A</td><td><code>lbp.c</code>; T54&ndash;T59, T79, T103</td></tr>
+<tr><td>Noise generation and quality metrics</td><td>B</td><td>A</td><td><code>noise.c</code>, <code>metrics.c</code>; T60&ndash;T64, T100&ndash;T101</td></tr>
+<tr><td>Experiment design, statistics and charts</td><td>B</td><td>A</td><td><code>experiment.c</code>, <code>stats.c</code>, <code>tools/plot_results.py</code>; T94&ndash;T95; <code>results/</code></td></tr>
+<tr><td>Operation table, scripts, batch processing, sample images</td><td>A + B</td><td>A + B</td><td><code>ops.c</code>, <code>script.c</code>, <code>samples.c</code>; T70, T74, T86&ndash;T87</td></tr>
+<tr><td>Test runner, memory check, mutation testing, CI</td><td>A + B</td><td>A + B</td><td><code>tests/test_main.c</code>, <code>src/memcheck.c</code>, <code>tools/mutation_test.py</code>, <code>.github/workflows/ci.yml</code></td></tr>
+<tr><td>Report, README, design document, demonstration</td><td>A + B</td><td>A + B</td><td><code>report/</code>, <code>README.md</code>, <code>docs/</code></td></tr>
+</tbody>
+</table>
+
+<!-- ============================== 11 ============================== -->
+<h2>11. AI-use statement</h2>
+<div class="ai">
+<p><strong>Tools used.</strong> Claude Code (Anthropic).</p>
+<p><strong>Main purposes.</strong> Generating and debugging code, designing test cases, explaining algorithms (Canny hysteresis, LBP,
+SSIM, paired confidence intervals), building the verification scripts (memory check, mutation testing, GUI check, CI), and drafting and
+editing the documentation and this report.</p>
+<p><strong>How we verified and corrected the outputs (examples).</strong></p>
+<ul>
+<li>All code is compiled with warnings treated as errors and was accepted only when the complete test suite passed.</li>
+<li>Expected test values were calculated by hand, not copied from program output: 3&times;3 mean and median (T40, T41), LBP code 180 (T54),
+equalization (T81), bilinear resize (T84), adaptive threshold (T85), statistics and confidence intervals (T94, T95).</li>
+<li>Mutation testing showed four inserted bugs that no test detected; we added tests T78&ndash;T82 for them.</li>
+<li>Reviewing the code, we found and fixed defects: P2 files with extra pixel values were accepted (T89), output folders with missing parents
+could not be created on Linux (T88), files were overwritten without asking (T90), and the command prompt could discard unsaved work (T83).</li>
+<li>All results in this report come from running the program. Before submission we re-ran the experiment, which reproduced every stored
+value exactly, and checked the images and charts visually.</li>
+</ul>
+</div>
+<p class="small">The same statement is provided as <code>docs/AI_USE_STATEMENT.md</code> and in <code>CS3005_Project1_Contributions_and_AI_Use.pdf</code>.</p>
+
+<!-- ============================== 12 ============================== -->
+<h2>12. Conclusion</h2>
+<p><code>imgproc</code> meets all required functionality of Project&nbsp;1 and implements every optional extension listed in the specification
+(binary PGM, bilinear interpolation, adaptive thresholding, batch processing, a graphical viewer, rotation-invariant LBP) plus an optional GUI.
+Its layered structure, with one operation table shared by all interfaces, keeps the history replayable and makes each operation testable on its own.
+The test suite, the memory check and mutation testing show that the program is correct for the tested cases, releases all memory and has tests that
+detect realistic bugs. The experiment confirmed that the median filter is the right tool for impulse noise. It also showed that neighbourhood size is a trade-off
+that depends on image content: on detailed images the 3&times;3 median was best even at 20% noise. The pooled averages hid this, which taught us to
+check per-image results before drawing conclusions.</p>
+
+<h2>References</h2>
+<ol class="small">
+<li>J. Canny, &ldquo;A computational approach to edge detection,&rdquo; <em>IEEE Trans. Pattern Analysis and Machine Intelligence</em>, vol. PAMI-8, no. 6, pp. 679&ndash;698, 1986.</li>
+<li>T. Ojala, M. Pietik&auml;inen, D. Harwood, &ldquo;A comparative study of texture measures with classification based on featured distributions,&rdquo; <em>Pattern Recognition</em>, vol. 29, no. 1, pp. 51&ndash;59, 1996.</li>
+<li>T. Ojala, M. Pietik&auml;inen, T. M&auml;enp&auml;&auml;, &ldquo;Multiresolution gray-scale and rotation invariant texture classification with local binary patterns,&rdquo; <em>IEEE Trans. Pattern Analysis and Machine Intelligence</em>, vol. 24, no. 7, pp. 971&ndash;987, 2002.</li>
+<li>G. L. Steele, D. Lea, C. H. Flood, &ldquo;Fast splittable pseudorandom number generators,&rdquo; in <em>Proc. ACM OOPSLA</em>, 2014, pp. 453&ndash;472.</li>
+<li>S. Vigna, &ldquo;An experimental exploration of Marsaglia's xorshift generators, scrambled,&rdquo; <em>ACM Trans. Mathematical Software</em>, vol. 42, no. 4, art. 30, 2016.</li>
+<li>Z. Wang, A. C. Bovik, H. R. Sheikh, E. P. Simoncelli, &ldquo;Image quality assessment: from error visibility to structural similarity,&rdquo; <em>IEEE Trans. Image Processing</em>, vol. 13, no. 4, pp. 600&ndash;612, 2004.</li>
+<li>N. Otsu, &ldquo;A threshold selection method from gray-level histograms,&rdquo; <em>IEEE Trans. Systems, Man, and Cybernetics</em>, vol. 9, no. 1, pp. 62&ndash;66, 1979.</li>
+<li>R. C. Gonzalez, R. E. Woods, <em>Digital Image Processing</em>, 4th ed., Pearson, 2018.</li>
+<li>Netpbm project, &ldquo;PGM format specification,&rdquo; https://netpbm.sourceforge.net/doc/pgm.html.</li>
+</ol>
+
+<!-- ============================== APPENDICES ============================== -->
+<div class="pagebreak"></div>
+<h2 style="margin-top:0">Appendix A &ndash; Reproducing the results</h2>
+<p>Windows with the Visual Studio C++ build tools (<code>build.bat</code> finds <code>cl.exe</code> automatically):</p>
+<pre>.\build.bat test                   # build (/W4 /WX) and run all 109 tests
+.\imgproc.exe --experiment results # experiment + Canny study (about 6 s)
+python tools\plot_results.py       # charts in results\plots (matplotlib)
+.\build.bat memcheck               # memory check -&gt; docs\MEMORY_CHECK.md
+python tools\mutation_test.py      # mutation testing -&gt; docs\MUTATION_TESTING.md
+powershell -ExecutionPolicy Bypass -File tools\gui_check.ps1   # GUI check</pre>
+<p>Linux, macOS or MinGW: <code>make</code>, <code>make test</code>, <code>make experiment</code>. Interactive use:
+<code>.\imgproc.exe</code> (menu), <code>.\imgproc.exe data\scene.pgm</code>, <code>.\imgproc.exe --gui data\scene.pgm</code>,
+<code>.\imgproc.exe --script scripts\demo_pipeline.txt</code>. Sample images can be regenerated with
+<code>.\imgproc.exe --generate-samples data</code>. The noise seeds are recorded in <code>results/experiment_config.txt</code>, so
+<code>--experiment</code> reproduces the quality values exactly. Only the times depend on the machine.</p>
+
+<h2>Appendix B &ndash; Per-image experiment results</h2>
+<p class="small">PSNR in dB and edge-region MSE, mean &plusmn; sd over 10 seeds. Bold: best PSNR for the image and density. The complete tables (with SSIM and
+time) are in <code>results/experiment_summary.md</code>, and the raw rows are in <code>results/experiment_results.csv</code>.</p>
+<table>
+<thead><tr><th rowspan="2">Density</th><th rowspan="2">Filter</th><th colspan="1">smooth</th><th colspan="2">edges</th><th colspan="2">texture</th></tr>
+<tr><th class="n">PSNR</th><th class="n">PSNR</th><th class="n">Edge MSE</th><th class="n">PSNR</th><th class="n">Edge MSE</th></tr></thead>
+<tbody>
+<tr class="sub"><td>5%</td><td><em>noisy</em></td><td class="n">18.84 &plusmn; 0.03</td><td class="n">17.42 &plusmn; 0.09</td><td class="n">1232.5</td><td class="n">18.62 &plusmn; 0.06</td><td class="n">887.9</td></tr>
+<tr><td></td><td>mean 3&times;3</td><td class="n">28.25 &plusmn; 0.06</td><td class="n">21.09 &plusmn; 0.04</td><td class="n">3096.7</td><td class="n">18.04 &plusmn; 0.01</td><td class="n">1017.3</td></tr>
+<tr><td></td><td>mean 5&times;5</td><td class="n">32.44 &plusmn; 0.08</td><td class="n">19.21 &plusmn; 0.02</td><td class="n">4916.3</td><td class="n">16.29 &plusmn; 0.00</td><td class="n">1468.2</td></tr>
+<tr><td></td><td>median 3&times;3</td><td class="n">59.56 &plusmn; 5.06</td><td class="n best">30.96 &plusmn; 0.51</td><td class="n">429.0</td><td class="n best">19.81 &plusmn; 0.04</td><td class="n">587.2</td></tr>
+<tr><td></td><td>median 5&times;5</td><td class="n best">60.98 &plusmn; 0.09</td><td class="n">21.44 &plusmn; 0.03</td><td class="n">3820.5</td><td class="n">16.74 &plusmn; 0.04</td><td class="n">1309.0</td></tr>
+<tr><td></td><td>Gaussian 3&times;3</td><td class="n">27.72 &plusmn; 0.06</td><td class="n">21.90 &plusmn; 0.05</td><td class="n">2260.7</td><td class="n">18.94 &plusmn; 0.02</td><td class="n">826.5</td></tr>
+<tr><td></td><td>Gaussian 5&times;5</td><td class="n">29.47 &plusmn; 0.06</td><td class="n">21.67 &plusmn; 0.04</td><td class="n">2700.7</td><td class="n">18.04 &plusmn; 0.01</td><td class="n">994.1</td></tr>
+<tr class="sub"><td>10%</td><td><em>noisy</em></td><td class="n">15.83 &plusmn; 0.02</td><td class="n">14.43 &plusmn; 0.05</td><td class="n">2370.5</td><td class="n">15.61 &plusmn; 0.04</td><td class="n">1780.9</td></tr>
+<tr><td></td><td>mean 3&times;3</td><td class="n">25.17 &plusmn; 0.05</td><td class="n">19.70 &plusmn; 0.05</td><td class="n">3379.5</td><td class="n">17.54 &plusmn; 0.02</td><td class="n">1142.7</td></tr>
+<tr><td></td><td>mean 5&times;5</td><td class="n">29.26 &plusmn; 0.08</td><td class="n">18.61 &plusmn; 0.03</td><td class="n">5063.4</td><td class="n">16.17 &plusmn; 0.01</td><td class="n">1511.8</td></tr>
+<tr><td></td><td>median 3&times;3</td><td class="n">45.58 &plusmn; 2.78</td><td class="n best">27.55 &plusmn; 0.34</td><td class="n">926.3</td><td class="n best">18.90 &plusmn; 0.04</td><td class="n">767.8</td></tr>
+<tr><td></td><td>median 5&times;5</td><td class="n best">58.67 &plusmn; 0.07</td><td class="n">20.97 &plusmn; 0.08</td><td class="n">4214.5</td><td class="n">16.03 &plusmn; 0.04</td><td class="n">1567.8</td></tr>
+<tr><td></td><td>Gaussian 3&times;3</td><td class="n">24.66 &plusmn; 0.05</td><td class="n">20.13 &plusmn; 0.06</td><td class="n">2572.1</td><td class="n">18.24 &plusmn; 0.03</td><td class="n">971.8</td></tr>
+<tr><td></td><td>Gaussian 5&times;5</td><td class="n">26.38 &plusmn; 0.06</td><td class="n">20.28 &plusmn; 0.05</td><td class="n">2961.6</td><td class="n">17.63 &plusmn; 0.02</td><td class="n">1095.7</td></tr>
+<tr class="sub"><td>20%</td><td><em>noisy</em></td><td class="n">12.83 &plusmn; 0.02</td><td class="n">11.41 &plusmn; 0.04</td><td class="n">4798.7</td><td class="n">12.62 &plusmn; 0.02</td><td class="n">3548.7</td></tr>
+<tr><td></td><td>mean 3&times;3</td><td class="n">22.04 &plusmn; 0.04</td><td class="n">17.45 &plusmn; 0.05</td><td class="n">3960.4</td><td class="n">16.70 &plusmn; 0.02</td><td class="n">1386.1</td></tr>
+<tr><td></td><td>mean 5&times;5</td><td class="n">25.94 &plusmn; 0.10</td><td class="n">17.30 &plusmn; 0.04</td><td class="n">5337.4</td><td class="n">15.95 &plusmn; 0.01</td><td class="n">1594.4</td></tr>
+<tr><td></td><td>median 3&times;3</td><td class="n">32.61 &plusmn; 0.55</td><td class="n best">22.99 &plusmn; 0.17</td><td class="n">2339.4</td><td class="n best">17.51 &plusmn; 0.04</td><td class="n">1125.4</td></tr>
+<tr><td></td><td>median 5&times;5</td><td class="n best">54.42 &plusmn; 1.95</td><td class="n">19.92 &plusmn; 0.08</td><td class="n">5282.8</td><td class="n">15.42 &plusmn; 0.01</td><td class="n">1826.0</td></tr>
+<tr><td></td><td>Gaussian 3&times;3</td><td class="n">21.54 &plusmn; 0.03</td><td class="n">17.56 &plusmn; 0.04</td><td class="n">3235.1</td><td class="n">17.14 &plusmn; 0.02</td><td class="n">1253.9</td></tr>
+<tr><td></td><td>Gaussian 5&times;5</td><td class="n">23.21 &plusmn; 0.05</td><td class="n">18.00 &plusmn; 0.05</td><td class="n">3509.7</td><td class="n">16.92 &plusmn; 0.02</td><td class="n">1293.1</td></tr>
+</tbody>
+</table>
+<figure>
+<img src="../results/plots/5_hypotheses.png" style="width:72%">
+<figcaption>Figure B1. Paired differences with 95% confidence intervals for H1&ndash;H3 (from <code>results/experiment_hypotheses.csv</code>).</figcaption>
+</figure>
+
+<h2>Appendix C &ndash; Submission contents</h2>
+<table>
+<thead><tr><th style="width:5%">#</th><th style="width:33%">Required deliverable</th><th>Location in the submission folder</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>All C source and header files</td><td><code>src/</code> (23 <code>.c</code>, 22 <code>.h</code>), <code>tests/test_main.c</code>, <code>build.bat</code>, <code>Makefile</code></td></tr>
+<tr><td>2</td><td>README</td><td><code>README.md</code> (building, running, dependencies, example commands and menu session)</td></tr>
+<tr><td>3</td><td>Sample input files and test data</td><td><code>data/</code> (8 sample images), <code>tests/data/</code> (23 test files), <code>scripts/</code></td></tr>
+<tr><td>4</td><td>Test document</td><td><code>CS3005_Project1_Test_Document.pdf</code> (input, expected, actual, PASS/FAIL for 109 tests, memory check, mutation testing); also <code>docs/TEST_RESULTS.md</code></td></tr>
+<tr><td>5</td><td>Experiment configurations and raw results</td><td><code>results/experiment_config.txt</code>, <code>results/*.csv</code>, <code>results/images/</code>, <code>results/canny/</code>, <code>results/plots/</code></td></tr>
+<tr><td>6</td><td>Technical report</td><td><code>CS3005_Project1_Report.pdf</code> (this document)</td></tr>
+<tr><td>7</td><td>Contribution table and AI-use statement</td><td><code>CS3005_Project1_Contributions_and_AI_Use.pdf</code>; Sections 10&ndash;11</td></tr>
+<tr><td>8</td><td>Demonstration video</td><td>submitted separately (video link)</td></tr>
+<tr><td>&ndash;</td><td>Design document, tools, CI</td><td><code>docs/DESIGN.md</code>, <code>tools/</code>, <code>.github/workflows/ci.yml</code></td></tr>
+</tbody>
+</table>
+
+</body>
+</html>

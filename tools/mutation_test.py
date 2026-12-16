@@ -3,15 +3,15 @@
 mutation_test.py - Measures how good the test suite is at finding bugs.
 
 Each "mutant" below is one small, realistic bug (an off-by-one, a wrong
-comparison, a forgotten line). For every mutant the script copies the
-project to a temporary folder, inserts that single bug, builds
+comparison, a forgotten line). For every mutant the script uses a temporary project copy,
+inserts that single bug, rebuilds
 test_runner, runs it, and records which tests fail. A mutant that makes no
 test fail shows a gap in the tests.
 
 Usage (from the project root, Windows with Visual Studio Build Tools):
     python tools/mutation_test.py               # writes docs/MUTATION_TESTING.md
 
-Both imgproc.exe and test_runner.exe are rebuilt for every mutant, so the
+Both imgproc.exe and test_runner.exe are rebuilt for each variant, so the
 end-to-end menu tests take part as well. For mutants in src/gui.c the
 graphical interface is also driven by tools/gui_check.ps1, because the window
 code can only be tested by running the window.
@@ -51,8 +51,7 @@ MUTANTS = [
     ("M09", "src/noise.c", "salt-and-pepper noise produces only salt",
      "(i < count / 2 ? 0 : clean->maxval)", "(clean->maxval)"),
     ("M10", "src/session.c", "undo does not restore the history pipeline",
-     "    if (!sl_copy(&s->history.pipeline, &e->pipeline)) {\n        set_error(err, errlen, \"out of memory restoring history\");\n    }\n    if (label_out != NULL) {\n        snprintf(label_out, n, \"%s\", e->label);\n    }\n    history_log(&s->history, \"undo",
-     "    if (label_out != NULL) {\n        snprintf(label_out, n, \"%s\", e->label);\n    }\n    history_log(&s->history, \"undo"),
+     "    s->history.pipeline = e->pipeline;", "    sl_free(&e->pipeline);"),
     ("M11", "src/filter.c", "median picks the element after the middle",
      "IMG_AT(dst, x, y) = window[area / 2];", "IMG_AT(dst, x, y) = window[area / 2 + 1];"),
     ("M12", "src/filter.c", "Gaussian kernel is not normalised",
@@ -75,8 +74,7 @@ MUTANTS = [
      "    if (hi <= lo) {\n        /* constant (or nearly constant) image",
      "    if (0) {\n        /* constant (or nearly constant) image"),
     ("M19", "src/session.c", "reset is not recorded on the undo stack (cannot be undone)",
-     "    if (!stack_push(s->undo, &s->undo_count, s->current, &s->history.pipeline, \"reset\")) {\n        image_free(copy);\n        set_error(err, errlen, \"out of memory\");\n        return 0;\n    }",
-     "    image_free(s->current);"),
+     '    commit(s, copy, &empty, "reset");', '    image_free(s->current); s->current = copy;'),
     ("M20", "src/image_io.c", "P2 writer leaves out the last pixel",
      "        for (i = 0; ok && i < count; i++) {\n            char num[8];",
      "        for (i = 0; ok && i + 1 < count; i++) {\n            char num[8];"),
@@ -131,7 +129,7 @@ MUTANTS = [
 MODULES = [
     "util", "image", "image_io", "transform", "intensity", "filter", "edge", "lbp", "noise",
     "metrics", "history", "ops", "session", "script", "samples", "experiment", "viewer", "input",
-    "ui", "stats", "memcheck", "gui",
+    "ui", "stats", "memcheck", "gui", "lab", "lab_window",
 ]
 
 
@@ -150,20 +148,40 @@ def find_vcvars():
 
 
 def copy_project(work):
-    if os.path.exists(work):
-        shutil.rmtree(work)
     for d in ("src", "tests", "data", "scripts"):
         shutil.copytree(os.path.join(PROJECT, d), os.path.join(work, d),
                         ignore=shutil.ignore_patterns("out"))
 
 
-def build_and_test(work, vcvars):
-    sources = " ".join(f"src\\{m}.c" for m in MODULES)
+def build_and_test(work, vcvars, changed=None):
+    # Every mutant changes exactly one translation unit. Keep the baseline
+    # objects immutable and link just that one replacement into both programs.
     flags = "/nologo /std:c11 /O2 /D_CRT_SECURE_NO_WARNINGS /Isrc"
-    cmd = (f'call "{vcvars}" >nul 2>nul && cd /d "{work}" && mkdir app test && '
-           f'cl {flags} {sources} src\\main.c /Foapp\\ /Fe:imgproc.exe user32.lib gdi32.lib /link /MANIFEST:EMBED >build.log 2>&1 && '
-           f'cl {flags} {sources} tests\\test_main.c /Fotest\\ /Fe:test_runner.exe user32.lib gdi32.lib /link /MANIFEST:EMBED '
-           f'>>build.log 2>&1 && .\\test_runner.exe --imgproc .\\imgproc.exe > run.log 2>&1')
+    if changed is None:
+        sources = " ".join(f"src\\{m}.c" for m in MODULES)
+        compile_cmd = f'mkdir base && cl {flags} /MP4 /c {sources} src\\main.c tests\\test_main.c /Fobase\\'
+    else:
+        compile_cmd = f'cl {flags} /c src\\{changed}.c /Fomutant.obj'
+
+    def obj(name):
+        return 'mutant.obj' if name == changed else f'base\\{name}.obj'
+
+    shared = " ".join(obj(m) for m in MODULES)
+    libs = "user32.lib gdi32.lib comdlg32.lib comctl32.lib /link /MANIFEST:EMBED"
+    cmd = (f'call "{vcvars}" >nul 2>nul && cd /d "{work}" && {compile_cmd} >build.log 2>&1 && '
+           f'cl /nologo {shared} {obj("main")} /Fe:imgproc.exe {libs} >>build.log 2>&1 && '
+           f'cl /nologo {shared} {obj("test_main")} /Fe:test_runner.exe {libs} >>build.log 2>&1 && '
+           f'.\\test_runner.exe --imgproc .\\imgproc.exe > run.log 2>&1')
+    # Keep every trial isolated. Old output directories would hide mkdir failures.
+    out_dir = os.path.realpath(os.path.join(work, "tests", "out"))
+    root = os.path.realpath(work)
+    if os.path.commonpath([root, out_dir]) != root or out_dir == root:
+        raise ValueError("test output escaped the temporary build")
+    if os.path.isdir(out_dir):
+        shutil.rmtree(out_dir)
+    old_log = os.path.join(work, "run.log")
+    if os.path.isfile(old_log):
+        os.unlink(old_log)
     subprocess.run(cmd, shell=True, cwd=work)
     log = os.path.join(work, "run.log")
     if not os.path.exists(log) or os.path.getsize(log) == 0:
@@ -181,16 +199,18 @@ def gui_check(work):
     script = os.path.join(PROJECT, "tools", "gui_check.ps1")
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
-                            "-Exe", os.path.join(work, "imgproc.exe"), "-WorkDir", work, "-Screenshot", ""],
+                            "-Exe", os.path.join(work, "imgproc.exe"), "-WorkDir", work, "-Screenshot", os.path.join(work, "capture.png")],
                            capture_output=True, text=True, timeout=300)
     except subprocess.TimeoutExpired:
         return False
+    if r.returncode != 0:
+        print(r.stdout[-300:], r.stderr[-300:])
     return r.returncode == 0
 
 
 def main():
     vcvars = find_vcvars()
-    work = os.path.join(tempfile.gettempdir(), "imgproc_mutation")
+    work = tempfile.mkdtemp(prefix="imgproc_mutation_")
     results = []
     copy_project(work)
     base = build_and_test(work, vcvars)
@@ -200,7 +220,6 @@ def main():
         sys.exit("error: the unmodified project does not pass tools/gui_check.ps1")
     print(f"baseline: all {base['total']} tests and the GUI check pass")
     for mid, path, desc, old, new in MUTANTS:
-        copy_project(work)
         p = os.path.join(work, path)
         text = open(p, encoding="utf-8").read()
         if text.count(old) != 1:
@@ -208,7 +227,10 @@ def main():
             results.append((mid, path, desc, None))
             continue
         open(p, "w", encoding="utf-8", newline="\n").write(text.replace(old, new))
-        r = build_and_test(work, vcvars)
+        try:
+            r = build_and_test(work, vcvars, os.path.splitext(os.path.basename(path))[0])
+        finally:
+            shutil.copy2(os.path.join(PROJECT, path), p)
         fails = None if r is None else r["failed"]
         if fails is not None and path == "src/gui.c" and not gui_check(work):
             fails.append("GUI check")

@@ -115,6 +115,12 @@ $expected = Join-Path $outDir 'gui_expected.pgm'
 Remove-Item $result, $expected -ErrorAction SilentlyContinue
 
 $script:p = $null
+trap { Fail $_.Exception.Message }
+function Get-GuiTestDigest([string]$path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($path))) }
+    finally { $sha.Dispose() }
+}
 function Save-Log {
     if ($Log -ne '') {
         $text = ''
@@ -183,6 +189,161 @@ $status = [GuiWin]::GetDlgItem($main, $ID_STATUS)
 Expect ([GuiWin]::IsWindowVisible($main)) "main window visible (although started hidden)"
 Expect ((Message).StartsWith('Loaded data/scene.pgm: 320x240')) "image loaded from the command line: $(Message)"
 Expect ((Pipeline-Count) -eq 1 -and -not [GuiWin]::IsWindowEnabled([GuiWin]::GetDlgItem($main, $ID_UNDO))) "pipeline has only 'Load image', Undo disabled"
+
+
+# Lab tests exercise real Win32 controls. Keep screenshots next to the editor capture.
+function Send-LabCommand([int]$id, [int]$code = 0) {
+    [void][GuiWin]::SendMessage($lab, $WM_COMMAND, (WParam $id $code), [GuiWin]::GetDlgItem($lab,$id))
+}
+function Get-LabStatus { return [GuiWin]::Text([GuiWin]::GetDlgItem($lab,307)) }
+function Save-LabCapture([string]$name) {
+    if ($Screenshot -eq '') {return}
+    Start-Sleep -Milliseconds 200
+    $rect = New-Object GuiWin+RECT
+    [void][GuiWin]::GetWindowRect($lab,[ref]$rect)
+    $image = New-Object System.Drawing.Bitmap ($rect.Right-$rect.Left),($rect.Bottom-$rect.Top)
+    $graphics = [System.Drawing.Graphics]::FromImage($image)
+    $hdc = $graphics.GetHdc()
+    [void][GuiWin]::PrintWindow($lab,$hdc,2)
+    $graphics.ReleaseHdc($hdc)
+    $graphics.Dispose()
+    New-Item -ItemType Directory -Force (Split-Path -Parent $Screenshot) | Out-Null
+    $image.Save((Join-Path (Split-Path -Parent $Screenshot) "lab_$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+    $image.Dispose()
+}
+function Invoke-LabFileDialog([int]$id, [string]$title, [string]$file) {
+    [void][GuiWin]::PostMessage($lab,$WM_COMMAND,[IntPtr]$id,[GuiWin]::GetDlgItem($lab,$id))
+    $dialog = Wait-Window '#32770' $title 15
+    $edit = [IntPtr]::Zero
+    for ($t = 0; $t -lt 50 -and $edit -eq [IntPtr]::Zero; $t++) {
+        Start-Sleep -Milliseconds 100
+        $edit = [GuiWin]::Descendant($dialog,1001,'Edit')
+        if ($edit -eq [IntPtr]::Zero) { $edit = [GuiWin]::Descendant($dialog,0x47C,'Edit') }
+    }
+    if ($edit -eq [IntPtr]::Zero) { Fail 'Missing lab file name field' }
+    Start-Sleep -Milliseconds 750
+    [void][GuiWin]::SendMessage($edit, $WM_SETTEXT, [IntPtr]::Zero, '')
+    foreach ($ch in $file.ToCharArray()) { [void][GuiWin]::SendMessage($edit,0x0102,[IntPtr][int]$ch,[IntPtr]::Zero) }
+    Start-Sleep -Milliseconds 150
+    if ([GuiWin]::Text($edit) -ne $file -and [GuiWin]::IsWindow($dialog)) {
+        [void][GuiWin]::SendMessage($edit, $WM_SETTEXT, [IntPtr]::Zero, $file)
+        Start-Sleep -Milliseconds 200
+    }
+    if ([GuiWin]::Text($edit) -ne $file) { Fail "Incorrect file name in lab dialog (got '$([GuiWin]::Text($edit))', expected '$file')" }
+    [void][GuiWin]::PostMessage($dialog,$WM_COMMAND,[IntPtr]1,[IntPtr]::Zero)
+    for ($t=0; $t -lt 100; $t++) {
+        if (-not [GuiWin]::IsWindow($dialog)) {break}
+        Start-Sleep -Milliseconds 100
+    }
+    Start-Sleep -Milliseconds 250
+}
+function Open-Lab {
+    [void][GuiWin]::PostMessage($main,$WM_COMMAND,[IntPtr]107,[IntPtr]::Zero)
+    $hw = Wait-Window 'ImgprocAnalysis' 'Analysis lab' 20
+    for ($t=0; $t -lt 100; $t++) {
+        if ([GuiWin]::IsWindowVisible($hw)) {return $hw}
+        Start-Sleep -Milliseconds 100
+    }
+    Fail 'Lab did not become visible'
+}
+function Wait-LabClose {
+    for ($t=0; $t -lt 100; $t++) {
+        if ([GuiWin]::IsWindowEnabled($main)) {return}
+        Start-Sleep -Milliseconds 100
+    }
+    Fail 'Lab did not return to editor'
+}
+function Set-LabChoice([int]$id,[int]$position) {
+    [void][GuiWin]::SendMessage([GuiWin]::GetDlgItem($lab,$id),$CB_SETCURSEL,[IntPtr]$position,[IntPtr]::Zero)
+    Send-LabCommand $id 1
+}
+function Set-LabTrack([int]$id,[int]$position) {
+    $control=[GuiWin]::GetDlgItem($lab,$id)
+    [void][GuiWin]::SendMessage($control,0x0405,[IntPtr]1,[IntPtr]$position)
+    [void][GuiWin]::SendMessage($lab,0x0114,[IntPtr]0,$control)
+    Start-Sleep -Milliseconds 360
+}
+function Select-Step([int]$row) {
+    [void][GuiWin]::SendMessage($pipeline,$LB_SETCURSEL,[IntPtr]$row,[IntPtr]::Zero)
+    [void][GuiWin]::SendMessage($main,$WM_COMMAND,(WParam 230 1),$pipeline)
+}
+$lab = Open-Lab
+Expect ((Get-LabStatus).Contains('One noisy copy')) "filters run on shared noise"
+Save-LabCapture 'filters'
+$csvFile = Join-Path $outDir ("lab_" + [guid]::NewGuid().ToString('N') + '.csv')
+Invoke-LabFileDialog 313 'Export filter metrics' $csvFile
+Expect ((Test-Path -LiteralPath $csvFile) -and @(Import-Csv -LiteralPath $csvFile).Count -eq 6) 'CSV exports all six filter rows'
+[void][GuiWin]::SendMessage([GuiWin]::GetDlgItem($lab,311),$WM_SETTEXT,[IntPtr]::Zero,'-1')
+Send-LabCommand 312
+Expect (-not [GuiWin]::IsWindowEnabled([GuiWin]::GetDlgItem($lab,305))) 'invalid seed disables Apply'
+[void][GuiWin]::SendMessage([GuiWin]::GetDlgItem($lab,311),$WM_SETTEXT,[IntPtr]::Zero,'20261128')
+Set-LabTrack 310 5
+Send-LabCommand 312
+Expect ([GuiWin]::Text([GuiWin]::GetDlgItem($lab,315)).Contains('5%')) 'noise slider 5 percent'
+Set-LabChoice 314 4
+Send-LabCommand 305
+Wait-LabClose
+Expect ((Pipeline-Count) -eq 3 -and [GuiWin]::Item($pipeline,2).Contains('amedian 7')) 'Apply adaptive result records two steps'
+Select-Step 2
+[void][GuiWin]::SendMessage([GuiWin]::GetDlgItem($main,220),$WM_SETTEXT,[IntPtr]::Zero,'5')
+$m = Click 240
+Expect ([GuiWin]::Item($pipeline,2).Contains('amedian 5')) 'Replace from parameter form'
+$m = Click 242
+Expect ([GuiWin]::Item($pipeline,1).Contains('amedian 5')) 'Move up'
+$m = Click 243
+$m = Click 244
+Expect ([GuiWin]::Item($pipeline,2).Contains('# off')) 'Move down and disable'
+$m = Click 244
+$m = Click 241
+Expect ((Pipeline-Count) -eq 2) 'Delete step'
+$lab = Open-Lab
+Send-LabCommand 303
+Set-LabTrack 340 65
+$point=[IntPtr]((310 -shl 16) -bor 555)
+[void][GuiWin]::SendMessage($lab,0x020A,[IntPtr](120 -shl 16),$point)
+Start-Sleep -Milliseconds 150
+[void][GuiWin]::SendMessage($lab,0x0204,[IntPtr]2,$point)
+[void][GuiWin]::SendMessage($lab,0x0200,[IntPtr]2,[IntPtr]($point.ToInt32()+16))
+[void][GuiWin]::SendMessage($lab,0x0205,[IntPtr]0,$point)
+Expect ((Get-LabStatus).Contains('Absolute difference')) "zoom, pan and pixel comparison"
+Send-LabCommand 304
+Save-LabCapture 'wipe'
+[void][GuiWin]::SendMessage([GuiWin]::GetDlgItem($lab,341),0x00F5,[IntPtr]::Zero,[IntPtr]::Zero)
+Expect ((Get-LabStatus).Contains('dark = 0')) 'difference heatmap'
+Save-LabCapture 'heat'
+Send-LabCommand 306
+Wait-LabClose
+Expect ((Pipeline-Count) -eq 2) 'closing preview leaves pipeline alone'
+$m=Click $ID_RESET
+$lab=Open-Lab
+Send-LabCommand 301
+Expect ((Get-LabStatus).StartsWith('1989 edge pixels')) 'Canny scene 10 / 25'
+Save-LabCapture 'canny'
+Set-LabChoice 326 0
+Expect ((Get-LabStatus).StartsWith('11285 edge pixels')) 'Canny fine 3 / 8'
+Set-LabChoice 326 2
+Expect ((Get-LabStatus).StartsWith('1320 edge pixels')) 'Canny strong 25 / 50'
+Set-LabTrack 321 50
+Expect (-not [GuiWin]::IsWindowEnabled([GuiWin]::GetDlgItem($lab,305))) 'equal thresholds refused'
+Set-LabChoice 326 3
+Expect ((Get-LabStatus).StartsWith('1734 edge pixels')) 'Canny sigma 2.5'
+Send-LabCommand 305
+Wait-LabClose
+Expect ([GuiWin]::Item($pipeline,1).Contains('canny 2.5 10 25')) 'Canny preview committed'
+$m=Click $ID_UNDO
+$lab=Open-Lab
+Send-LabCommand 302
+Invoke-LabFileDialog 330 'Choose texture B' (Join-Path $WorkDir 'data\texture.pgm')
+Expect ([GuiWin]::Text([GuiWin]::GetDlgItem($lab,334)).Contains('texture.pgm')) 'second PGM loaded for LBP'
+Send-LabCommand 331
+Save-LabCapture 'lbp'
+Set-LabChoice 332 1
+Expect ((Get-LabStatus).Contains('L1 0.000000')) 'rotation invariant LBP'
+Send-LabCommand 305
+Wait-LabClose
+Expect ([GuiWin]::Item($pipeline,1).Contains('lbp ri')) 'LBP map applied'
+$m=Click $ID_UNDO
+Expect ((Pipeline-Count) -eq 1) 'original restored before editor checks'
 
 # ---- 2. the completion-standard pipeline ---------------------------------
 $m = Apply-Op 'Spatial filters' 'median' @('3');            Expect ($m.StartsWith('OK: median 3')) $m
@@ -271,12 +432,12 @@ Expect ((Message).StartsWith("Saved $result (P2, 320x240")) "saved through the d
 Expect (-not [GuiWin]::Text($status).Contains('UNSAVED')) "status bar: no unsaved changes after saving"
 
 # saving again to the same file must ask first; No keeps the existing file
-$hash = (Get-FileHash $result).Hash
+$hash = (Get-GuiTestDigest $result)
 Save-Through-Dialog $result
 $q = Wait-Window '#32770' 'imgproc - file exists' 10
 [void][GuiWin]::PostMessage($q, $WM_COMMAND, [IntPtr]7, [IntPtr]::Zero)                  # IDNO
 for ($i = 0; $i -lt 50 -and -not (Message).StartsWith('Not written'); $i++) { Start-Sleep -Milliseconds 100 }
-Expect ((Message) -eq 'Not written; the existing file was kept.' -and (Get-FileHash $result).Hash -eq $hash) "an existing file is replaced only after asking (No kept it)"
+Expect ((Message) -eq 'Not written; the existing file was kept.' -and (Get-GuiTestDigest $result) -eq $hash) "an existing file is replaced only after asking (No kept it)"
 
 $scriptFile = Join-Path $outDir 'gui_expected_script.txt'
 [IO.File]::WriteAllText($scriptFile, "load data/scene.pgm`nmedian 3`ncontrast`nsobel`nsave tests/out/gui_expected.pgm`n")
@@ -284,7 +445,7 @@ $scriptFile = Join-Path $outDir 'gui_expected_script.txt'
 $s = Start-Process -FilePath $Exe -ArgumentList '--script', 'tests/out/gui_expected_script.txt' -WorkingDirectory $WorkDir -NoNewWindow -Wait -PassThru `
      -RedirectStandardOutput (Join-Path $outDir 'gui_script_out.txt') -RedirectStandardError (Join-Path $outDir 'gui_script_err.txt')
 Expect ($s.ExitCode -eq 0 -and (Test-Path $expected)) "the same pipeline as a script runs"
-Expect ((Get-FileHash $result).Hash -eq (Get-FileHash $expected).Hash) "GUI result is byte-identical to the script result (median 3, contrast, sobel)"
+Expect ((Get-GuiTestDigest $result) -eq (Get-GuiTestDigest $expected)) "GUI result is byte-identical to the script result (median 3, contrast, sobel)"
 
 # ---- 8. close without a question, normal exit -----------------------------------
 [void][GuiWin]::PostMessage($main, $WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)

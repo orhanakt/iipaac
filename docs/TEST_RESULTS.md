@@ -2,7 +2,7 @@
 
 Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is an actual result produced by running the implementation.
 
-**109 of 109 tests passed.**
+**127 of 127 tests passed.**
 
 | ID | Category | Test | Input | Expected | Actual | Result |
 |---|---|---|---|---|---|---|
@@ -79,7 +79,7 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T71 | session | Invalid commands rejected by the parser | 'blur 3', 'gaussian 5', 'median three' | unknown op; wrong parameter count; not an integer | unknown operation 'blur' (type 'ops' or 'help' for the list) / wrong number of parameters; usage: gaussian K SIGMA | PASS |
 | T72 | robustness | P2 file with Windows CRLF line endings and a comment | crlf_windows.pgm | 3x2, pixels 1,2,3,4,5,255 | 1,2,3,4,5,255 | PASS |
 | T73 | robustness | Loader fuzz test: 3000 corrupted / random files | mutated P2/P5 files, random bytes | no crash; every file gives a valid image or an error message | 423 accepted as valid, 2577 rejected with a message, 0 invalid outcomes | PASS |
-| T74 | robustness | 4000 random commands (often invalid), undo, redo, reset | random op names and parameters on a 24x18 image | no crash, image always valid, history replay always reproduces the image | 369 applied, 3055 rejected, 0 invalid states, 80/80 replays identical | PASS |
+| T74 | robustness | 4000 random commands (often invalid), undo, redo, reset | random op names and parameters on a 24x18 image | no crash, image always valid, history replay always reproduces the image | 330 applied, 3089 rejected, 0 invalid states, 80/80 replays identical | PASS |
 | T75 | end-to-end | Completion standard via the real menu (invalid input mixed in) | load unfamiliar P5 -> median 3 -> contrast -> Sobel -> threshold -> undo -> bad crop -> save -> exit | exit code 0; saved image = median+contrast+Sobel computed directly; errors reported | exit=0, saved=yes, identical=1 | PASS |
 | T76 | end-to-end | History exported from the menu replays to the saved image | e2e_history.txt | script runs; image identical | identical=1  | PASS |
 | T77 | end-to-end | Input ends in the middle of a menu dialog (EOF) | load, open filter menu, then EOF | program exits cleanly with code 0, no endless loop | exit=0 | PASS |
@@ -115,3 +115,21 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T107 | geometry | 'reduce D reject' in scripts and the history | parse 'reduce 2 REJECT' and 'reduce 2 sometimes'; on 5x3: reduce 2 reject, reduce 2, enlarge 2, reduce 2 reject | canonical 'reduce 2 reject'; bad policy rejected; failure keeps the image; 4x2 accepted | 'reduce 2 reject' = reduction /2 (block average, size must be divisible); bad: reduce policy must be 'discard' or 'reject' (got 'sometimes'); failure kept image: yes; then applied | PASS |
 | T108 | gui | GUI form: parameter boxes and example values of every operation | all 28 operations; usages 'DEG [EXPAND 0/1] [FILL]' and '[LOW% HIGH%]'; examples on 96x80 | boxes = max parameters; DEG / EXPAND 0/1 / FILL; LOW% / HIGH%; every example applies | 0 box-count errors, 0 example errors ; rotate_any: DEG / EXPAND 0/1 / FILL | PASS |
 | T109 | gui | GUI form: boxes give the same operation as a script line | median ' 5 '; contrast with both boxes empty; contrast '' '98'; crop 1 2 '' ''; median abc; reduce 2 reject | = 'median 5'; no parameters; gap reported; usage shown; integer error; 'reduce 2 reject' | gap: parameter 1 (LOW%) is empty: fill it in or also clear the boxes after it / crop: wrong number of parameters; usage: crop X Y W H / abc: parameter 1 of 'median' must be an integer (got 'abc'); us | PASS |
+| T110 | regression | Close Canny thresholds survive export and replay | P2 maxval 15, # in path, 10 and 10.000000001 | same parameters and pixels | identical=1  | PASS |
+| T111 | regression | Mixed ranges use a common intensity scale | maxval 15 vs normalized copy | MSE=MAE=0, perfect, SSIM=1, black diff | MSE 0.00 MAE 0.00 SSIM 1.000 | PASS |
+| T112 | regression | Experiment seeds can be entered and replayed | 5%, seed 20261128 and overflow | exact noise and seed, overflow rejected | saltpepper 0.05 20261128 checks=1 | PASS |
+| T113 | regression | Parameter-specific percentage units | contrast 2% 98%, gamma 30% | 2 and 98, gamma rejected | 2.00 98.00 checks=1 | PASS |
+| T114 | regression | Tiny positive sigma is a unit impulse | 3x3 sigma 1e-200 | unchanged | equal=1 | PASS |
+| T115 | lab | Sliding histogram equals sorting | 31x17, 3x3, 1x1, odd K=3..15 | 21 identical image pairs | 21 identical | PASS |
+| T116 | lab | Adaptive median replaces impulses and keeps valid centre | [1 2 3 / 4 X 6 / 7 8 9], X=255 then 8 | centre=6 then 8 | 6 then 8 | PASS |
+| T117 | lab | Adaptive window expands if the median is an extreme | 5 black samples in central 3x3, background 80 | median 0 at limit 3, 80 at limit 5 | 0 then 80 | PASS |
+| T118 | lab | Invalid median sizes | amedian 4, median_fast 17 | both rejected | rejected=1 1 | PASS |
+| T119 | lab | All results share the same noisy input | 20% seed 20261128 | six exact images and MSEs | matched=6 | PASS |
+| T120 | lab | CSV comparison handles write errors | valid file then impossible path | contains both new filters, error returned | checks=1 | PASS |
+| T121 | lab | Lab Apply is a single undo action | noise + amedian 7, undo, redo | two replay lines, identical preview | checks=1 | PASS |
+| T122 | lab | Pipeline changes and disabled step export | replace, up, down, toggle twice, delete noise | replay matches, final sorted median | checks=1 equal=1 | PASS |
+| T123 | lab | Invalid downstream crop rolls back edit | replace filter by reduction before crop | current, undo and redo intact | checks=1 | PASS |
+| T124 | lab | Full history ownership transfer | 40 negatives, undo/redo 32 times | 32 undo, zero redo | undo=32 redo=0 | PASS |
+| T125 | lab | Canny stage previews match final detector | sigma 1.4, low 10 high 25 | five stages and equal final | checks=1, edges=69 | PASS |
+| T126 | lab | Rotation-invariant LBP comparison | 31x17 rotated 90 | L1 and chi-square zero | 0.000000 0.000000 | PASS |
+| T127 | lab | Invalid previews return no partial data | equal thresholds, 1x1 B, 101% noise | all rejected | checks=1 | PASS |

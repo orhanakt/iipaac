@@ -14,6 +14,7 @@
 #include "image_io.h"
 #include "intensity.h"
 #include "lbp.h"
+#include "lab.h"
 #include "memcheck.h"
 #include "metrics.h"
 #include "noise.h"
@@ -33,7 +34,7 @@
 
 #define DATA "tests/data/"
 #define OUT  "tests/out/"
-#define MAX_TESTS 128
+#define MAX_TESTS 256
 
 typedef struct {
     char category[24];
@@ -1855,6 +1856,187 @@ static void test_gui_form(void)
 
 /* ------------------------------------------------------------------ */
 
+static void test_regressions(void)
+{
+    char err[ERR_LEN] = "", line[128];
+    Session s, replay;
+    ScriptContext ctx;
+    Op a, b;
+    QualityMetrics qm = {0};
+    Image *src, *dst;
+    int ok;
+    session_init(&s);
+    session_init(&replay);
+    script_context_init(&ctx);
+    ctx.verbose = 0;
+    write_text(OUT "replay #1.pgm", "P2\n# new input\n4\t 2\n15\n0 1 3 5\n8 9 11 15\n");
+    ok = session_load(&s, OUT "replay #1.pgm", err, sizeof err) &&
+         op_parse_line("canny 1.4 10 10.000000001", &a, err, sizeof err) &&
+         session_apply(&s, &a, err, sizeof err) &&
+         history_export(&s.history, OUT "near.txt", NULL, err, sizeof err) &&
+         script_run_file(&replay, OUT "near.txt", &ctx, err, sizeof err) &&
+         op_parse_line(sl_last(&replay.history.pipeline), &b, err, sizeof err) &&
+         a.p[2] == b.p[2] && image_equal(s.current, replay.current);
+    record("regression", "Close Canny thresholds survive export and replay", "P2 maxval 15, # in path, 10 and 10.000000001",
+           "same parameters and pixels", ok, "identical=%d %s", ok, err);
+    session_free(&replay);
+    ok = session_undo(&s, NULL, 0, err, sizeof err) && op_parse_line("normalize", &a, err, sizeof err) &&
+         session_apply(&s, &a, err, sizeof err) && metrics_compare(s.original, s.current, &qm, err, sizeof err);
+    dst = ok ? intensity_abs_diff(s.original, s.current, 1, err, sizeof err) : NULL;
+    record("regression", "Mixed ranges use a common intensity scale", "maxval 15 vs normalized copy",
+           "MSE=MAE=0, perfect, SSIM=1, black diff",
+           ok && dst && qm.perfect && qm.mae == 0 && qm.ssim == 1 && dst->pixels[7] == 0,
+           "MSE %.2f MAE %.2f SSIM %.3f", qm.mse, qm.mae, qm.ssim);
+    image_free(dst);
+    session_free(&s);
+    src = sample_texture(24, 20);
+    ok = op_parse_line("saltpepper 5% 20261128", &a, err, sizeof err);
+    op_format(&a, line, sizeof line);
+    dst = ok ? op_apply(src, &a, err, sizeof err) : NULL;
+    {
+        Image *ref = noise_salt_pepper(src, 0.05, 20261128ULL, err, sizeof err);
+        ok = ok && image_equal(dst, ref) && op_parse_line(line, &b, err, sizeof err) &&
+             b.p[1] == 20261128 && !op_parse_line("gnoise 2 2147483648", &b, err, sizeof err);
+        record("regression", "Experiment seeds can be entered and replayed", "5%, seed 20261128 and overflow",
+               "exact noise and seed, overflow rejected", ok, "%s checks=%d", line, ok);
+        image_free(ref);
+    }
+    image_free(dst);
+    ok = op_parse_line("contrast 2% 98%", &a, err, sizeof err) && a.p[0] == 2 && a.p[1] == 98 &&
+         !op_parse_line("gamma 30%", &b, err, sizeof err);
+    record("regression", "Parameter-specific percentage units", "contrast 2% 98%, gamma 30%",
+           "2 and 98, gamma rejected", ok, "%.2f %.2f checks=%d", a.p[0], a.p[1], ok);
+    dst = filter_gaussian(src, 3, 1e-200, err, sizeof err);
+    record("regression", "Tiny positive sigma is a unit impulse", "3x3 sigma 1e-200",
+           "unchanged", image_equal(src, dst), "equal=%d", image_equal(src, dst));
+    image_free(dst);
+    image_free(src);
+}
+
+static void test_analysis(void)
+{
+    char err[ERR_LEN] = "";
+    Image *img = sample_texture(31, 17), *rot, *a, *b;
+    int i, k, cases = 0, ok = 1;
+    FilterLab lab;
+    EdgeLab edges;
+    TextureLab tex;
+    Session s, replay;
+    ScriptContext ctx;
+    Op ops[2];
+    const int pixels[] = {1,2,3,4,255,6,7,8,9};
+    Image *small = make_image(3,3,255,pixels);
+    for (i = 0; i < 3; i++) {
+        Image *src = i == 0 ? img : i == 1 ? small : make_constant(1,1,82);
+        for (k = 3; k <= FILTER_MAX_K; k += 2) {
+            a = filter_median(src,k,err,sizeof err);
+            b = filter_median_fast(src,k,err,sizeof err);
+            if (image_equal(a,b)) cases++;
+            image_free(a);
+            image_free(b);
+        }
+        if (i == 2) image_free(src);
+    }
+    record("lab","Sliding histogram equals sorting", "31x17, 3x3, 1x1, odd K=3..15",
+           "21 identical image pairs", cases==21, "%d identical",cases);
+    a = filter_median_adaptive(small,7,err,sizeof err);
+    small->pixels[4] = 8;
+    b = filter_median_adaptive(small,7,err,sizeof err);
+    record("lab","Adaptive median replaces impulses and keeps valid centre",
+           "[1 2 3 / 4 X 6 / 7 8 9], X=255 then 8", "centre=6 then 8",
+           a && b && a->pixels[4]==6 && b->pixels[4]==8, "%d then %d", a?a->pixels[4]:-1,b?b->pixels[4]:-1);
+    image_free(a); image_free(b); image_free(small);
+    small = make_constant(5,5,80);
+    for (i=0; i<5; i++) small->pixels[6+i%3+(i/3)*5] = 0;
+    small->pixels[24] = 255;
+    a = filter_median_adaptive(small,3,err,sizeof err);
+    b = filter_median_adaptive(small,5,err,sizeof err);
+    record("lab","Adaptive window expands if the median is an extreme", "5 black samples in central 3x3, background 80",
+           "median 0 at limit 3, 80 at limit 5", a && b && a->pixels[12]==0 && b->pixels[12]==80,
+           "%d then %d", a?a->pixels[12]:-1,b?b->pixels[12]:-1);
+    image_free(a); image_free(b); image_free(small);
+    a = filter_median_adaptive(img,4,err,sizeof err);
+    b = filter_median_fast(img,17,err,sizeof err);
+    record("lab","Invalid median sizes", "amedian 4, median_fast 17", "both rejected",!a && !b,
+           "rejected=%d %d",!a,!b);
+    image_free(a); image_free(b);
+    ok = lab_filters(&lab,img,20,20261128,err,sizeof err);
+    a = noise_salt_pepper(img,0.2,20261128,err,sizeof err);
+    ok = ok && image_equal(lab.noisy,a);
+    for (i=0; ok && i<LAB_FILTERS; i++) {
+        b = op_apply(a,&lab.filter[i],err,sizeof err);
+        ok = image_equal(b,lab.output[i]) && metrics_mse(img,b)==lab.quality[i].mse;
+        image_free(b);
+    }
+    record("lab","All results share the same noisy input","20% seed 20261128","six exact images and MSEs",ok,
+           "matched=%d",i);
+    image_free(a);
+    ok = ok && lab_csv(&lab,OUT "study.csv",err,sizeof err) &&
+         file_contains(OUT "study.csv","amedian 7") && file_contains(OUT "study.csv","median_fast 5") &&
+         !lab_csv(&lab,OUT "study.csv/impossible",err,sizeof err);
+    record("lab","CSV comparison handles write errors","valid file then impossible path",
+           "contains both new filters, error returned",ok,"checks=%d",ok);
+    session_init(&s);
+    session_init(&replay);
+    script_context_init(&ctx);
+    ctx.verbose = 0;
+    ops[0] = lab.noise; ops[1] = lab.filter[4];
+    ok = ok && pgm_save(img,OUT "preview.pgm",PGM_FORMAT_P2,err,sizeof err) &&
+         session_load(&s,OUT "preview.pgm",err,sizeof err) &&
+         session_append(&s,ops,2,err,sizeof err) && s.undo_count==1 && s.history.pipeline.count==2 &&
+         image_equal(lab.output[4],s.current) && session_undo(&s,NULL,0,err,sizeof err) && image_equal(s.current,img) &&
+         session_redo(&s,NULL,0,err,sizeof err) && image_equal(s.current,lab.output[4]);
+    record("lab","Lab Apply is a single undo action","noise + amedian 7, undo, redo",
+           "two replay lines, identical preview",ok,"checks=%d",ok);
+    lab_filters_free(&lab);
+#define RUN_LINE(str) command_execute(&s,str,&ctx,err,sizeof err)
+    ok = ok && RUN_LINE("step 2 edit median_fast 5") && RUN_LINE("step 2 up") &&
+         RUN_LINE("step 1 down") && RUN_LINE("step 2 toggle") &&
+         history_export(&s.history,OUT "edited.txt",NULL,err,sizeof err) &&
+         script_run_file(&replay,OUT "edited.txt",&ctx,err,sizeof err) && image_equal(s.current,replay.current) &&
+         RUN_LINE("step 2 toggle") && RUN_LINE("step 1 delete") && s.history.pipeline.count==1;
+    a = filter_median(img,5,err,sizeof err);
+    record("lab","Pipeline changes and disabled step export", "replace, up, down, toggle twice, delete noise",
+           "replay matches, final sorted median",ok && image_equal(a,s.current), "checks=%d equal=%d",ok,image_equal(a,s.current));
+    image_free(a);
+    ok = ok && RUN_LINE("crop 10 0 20 10") && RUN_LINE("negative") && RUN_LINE("undo");
+    a = image_clone(s.current);
+    i = s.undo_count;
+    ok = ok && !RUN_LINE("step 1 edit reduce 3") && !RUN_LINE("step 1 up") &&
+         !RUN_LINE("step 0 delete") && !RUN_LINE("step 2 edit") &&
+         image_equal(a,s.current) && i==s.undo_count && s.redo_count==1 && RUN_LINE("redo");
+    record("lab","Invalid downstream crop rolls back edit","replace filter by reduction before crop",
+           "current, undo and redo intact",ok,"checks=%d",ok);
+    image_free(a);
+    ok = 1;
+    for (i=0; i<40; i++) if (!RUN_LINE("negative")) ok=0;
+    for (i=0; i<UNDO_LEVELS; i++) if (!RUN_LINE("undo")) ok=0;
+    for (i=0; i<UNDO_LEVELS; i++) if (!RUN_LINE("redo")) ok=0;
+    record("lab","Full history ownership transfer","40 negatives, undo/redo 32 times","32 undo, zero redo",
+           ok && s.undo_count==UNDO_LEVELS && !s.redo_count,"undo=%d redo=%d",s.undo_count,s.redo_count);
+#undef RUN_LINE
+    session_free(&s); session_free(&replay);
+    a = edge_canny(img,1.4,10,25,NULL,err,sizeof err);
+    ok = lab_edges(&edges,img,1.4,10,25,err,sizeof err) && image_equal(a,edges.stage[4]);
+    for (i=0; ok && i<5; i++) ok = edges.stage[i] && edges.stage[i]->width==img->width;
+    record("lab","Canny stage previews match final detector","sigma 1.4, low 10 high 25","five stages and equal final",
+           ok,"checks=%d, edges=%lu",ok,(unsigned long)edges.edge_count);
+    lab_edges_free(&edges); image_free(a);
+    rot = transform_rotate(img,90,err,sizeof err);
+    ok = lab_texture(&tex,img,rot,LBP_RI,err,sizeof err);
+    record("lab","Rotation-invariant LBP comparison","31x17 rotated 90","L1 and chi-square zero",
+           ok && tex.l1==0 && tex.chi2==0,"%.6f %.6f",tex.l1,tex.chi2);
+    lab_texture_free(&tex);
+    small = make_constant(1,1,24);
+    ok = !lab_edges(&edges,img,1,40,40,err,sizeof err) &&
+         !lab_texture(&tex,img,small,LBP_BASIC,err,sizeof err) && !tex.map[0] &&
+         !lab_filters(&lab,img,101,1,err,sizeof err);
+    record("lab","Invalid previews return no partial data","equal thresholds, 1x1 B, 101% noise",
+           "all rejected",ok,"checks=%d",ok);
+    lab_edges_free(&edges); lab_texture_free(&tex); lab_filters_free(&lab);
+    image_free(img); image_free(rot); image_free(small);
+}
+
 static void write_markdown(const char *path, int passed)
 {
     FILE *f = fopen(path, "w");
@@ -1934,6 +2116,8 @@ int main(int argc, char **argv)
     test_extras();
     test_reduce_policy();
     test_gui_form();
+    test_regressions();
+    test_analysis();
     for (i = 0; i < g_count; i++) {
         passed += g_results[i].pass;
     }

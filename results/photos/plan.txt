@@ -1,0 +1,8 @@
+Does adaptive median retain edges better than fixed 5x5 at 20% impulses?
+Prediction: lower mean edge MSE for adaptive (maximum 7) on each photograph.
+camera, clock_motion, astronaut (native PGM); 5/10/20/30/40%; 10 paired seeds.
+seed=20261128+1000*image_index+100*density_index+trial (zero based).
+One noisy copy per condition. Replication. Clean Sobel >= 20. NA for empty masks.
+Quality versus clean, single wall-clock filter times. Extra densities exploratory.
+Benchmark: clean camera resized to 128,256,512 square; K=3,5,9; 3 trials.
+Prediction: histogram median agrees exactly and is faster at K=9.

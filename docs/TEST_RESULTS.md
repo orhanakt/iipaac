@@ -127,7 +127,7 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T119 | lab | All results share the same noisy input | 20% seed 20261128 | six exact images and MSEs | matched=6 | PASS |
 | T120 | lab | CSV comparison handles write errors | valid file then impossible path | contains both new filters, error returned | checks=1 | PASS |
 | T121 | lab | Lab Apply is a single undo action | noise + amedian 7, undo, redo | two replay lines, identical preview | checks=1 | PASS |
-| T122 | lab | Pipeline changes and disabled step export | replace, up, down, toggle twice, delete noise | replay matches, final sorted median | checks=1 equal=1 | PASS |
+| T122 | lab | Pipeline changes and disabled step export | edit, move, toggle, delete, 153/154-byte steps | exact replay, reject truncation | checks=1 equal=1 | PASS |
 | T123 | lab | Invalid downstream crop rolls back edit | replace filter by reduction before crop | current, undo and redo intact | checks=1 | PASS |
 | T124 | lab | Full history ownership transfer | 40 negatives, undo/redo 32 times | 32 undo, zero redo | undo=32 redo=0 | PASS |
 | T125 | lab | Canny stage previews match final detector | sigma 1.4, low 10 high 25 | five stages and equal final | checks=1, edges=69 | PASS |

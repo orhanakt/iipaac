@@ -1996,8 +1996,23 @@ static void test_analysis(void)
          script_run_file(&replay,OUT "edited.txt",&ctx,err,sizeof err) && image_equal(s.current,replay.current) &&
          RUN_LINE("step 2 toggle") && RUN_LINE("step 1 delete") && s.history.pipeline.count==1;
     a = filter_median(img,5,err,sizeof err);
-    record("lab","Pipeline changes and disabled step export", "replace, up, down, toggle twice, delete noise",
-           "replay matches, final sorted median",ok && image_equal(a,s.current), "checks=%d equal=%d",ok,image_equal(a,s.current));
+    if (ok) {
+        /* A future command at the buffer limit must survive a toggle, or fail atomically. */
+        char long_step[155];
+        int saved_undo = s.undo_count;
+        memset(long_step, ' ', sizeof long_step);
+        memcpy(long_step, "negative", 8);
+        long_step[154] = '\0';
+        ok = sl_push(&s.history.pipeline, long_step) && !RUN_LINE("step 2 toggle") &&
+             s.undo_count == saved_undo && s.history.pipeline.count == 2 &&
+             !strcmp(sl_last(&s.history.pipeline), long_step) && sl_pop(&s.history.pipeline);
+        long_step[153] = '\0';
+        ok = ok && sl_push(&s.history.pipeline, long_step) && RUN_LINE("step 2 toggle") &&
+             strlen(sl_last(&s.history.pipeline)) == 159 &&
+             !strcmp(sl_last(&s.history.pipeline) + 6, long_step) && RUN_LINE("step 2 delete");
+    }
+    record("lab","Pipeline changes and disabled step export", "edit, move, toggle, delete, 153/154-byte steps",
+           "exact replay, reject truncation",ok && image_equal(a,s.current), "checks=%d equal=%d",ok,image_equal(a,s.current));
     image_free(a);
     ok = ok && RUN_LINE("crop 10 0 20 10") && RUN_LINE("negative") && RUN_LINE("undo");
     a = image_clone(s.current);

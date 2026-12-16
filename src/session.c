@@ -217,7 +217,14 @@ int session_edit(Session *s, size_t step, StepAction action, const Op *replaceme
         if (i == index && action == STEP_TOGGLE) {
             if (!strncmp(cmd, "# off ", 6)) cmd += 6;
             else {
-                snprintf(text, sizeof text, "# off %s", cmd);
+                size_t len = strlen(cmd);
+                if (len > sizeof text - sizeof "# off ") {
+                    sl_free(&next);
+                    set_error(err, n, "step is too long to disable without losing its parameters");
+                    return 0;
+                }
+                memcpy(text, "# off ", sizeof "# off " - 1);
+                memcpy(text + sizeof "# off " - 1, cmd, len + 1);
                 cmd = text;
             }
         }

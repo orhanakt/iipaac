@@ -1,0 +1,25 @@
+# These comparisons are read-only. The session is discarded at exit.
+load data/scene.pgm
+saltpepper 20% 20261128
+median 5
+compare data/scene.pgm
+step 2 edit median_fast 5
+compare data/scene.pgm
+step 2 edit amedian 7
+compare data/scene.pgm
+step 2 toggle
+compare data/scene.pgm
+step 2 toggle
+step 2 up
+step 1 down
+step 1 delete
+history
+reset
+canny 1.4 10 25
+info
+undo
+rotate 90
+lbp_compare data/scene.pgm basic l1
+lbp_compare data/scene.pgm ri l1
+undo
+compare data/scene.pgm

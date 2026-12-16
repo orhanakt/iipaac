@@ -14,6 +14,7 @@
  */
 #include "experiment.h"
 #include "gui.h"
+#include "lab.h"
 #include "samples.h"
 #include "script.h"
 #include "session.h"
@@ -37,6 +38,7 @@ static void print_usage(const char *prog)
     printf("  %s --batch SCRIPT OUTDIR IMG...    apply SCRIPT to every image\n", prog);
     printf("  %s --experiment [OUTDIR] [IMG...]  salt-and-pepper filter experiment\n", prog);
     printf("        (default images: data/smooth.pgm data/edges.pgm data/texture.pgm)\n");
+    printf("  %s --photo-study [OUTDIR]          photo comparison and median benchmark\n", prog);
     printf("  %s --canny-study [IMAGE] [OUTDIR]  Canny threshold comparison\n", prog);
     printf("  %s --generate-samples [DIR]        write sample images (default: data)\n", prog);
     printf("  %s --ops                           list operations and script commands\n", prog);
@@ -151,6 +153,15 @@ int main(int argc, char **argv)
             fprintf(stderr, "error: %s\n", err);
             return 1;
         }
+        return 0;
+    }
+    if (strcmp(argv[1], "--photo-study") == 0) {
+        const char *dir = argc > 2 ? argv[2] : "results/photos";
+        if (!lab_study(dir, err, sizeof err)) {
+            fprintf(stderr, "error: %s\n", err);
+            return 1;
+        }
+        printf("Photographic study written to %s (plan.txt, photos.csv, speed.csv)\n", dir);
         return 0;
     }
     if (strcmp(argv[1], "--canny-study") == 0) {

@@ -43,7 +43,9 @@ static const OpInfo OP_TABLE[OP_COUNT] = {
     { "canny",      3, 3, "ddd",   "SIGMA LOW HIGH",    "edge",      "Canny detector (thresholds in gray levels/pixel)" },
     { "lbp",        0, 1, "l",     "[basic|ri|uniform]", "texture",  "LBP image (basic, [ext] rotation-invariant, [ext] uniform)" },
     { "saltpepper", 2, 2, "di",    "DENSITY SEED",      "noise",     "salt-and-pepper noise, DENSITY 0..1, reproducible SEED" },
-    { "gnoise",     2, 2, "di",    "SIGMA SEED",        "noise",     "[ext] additive Gaussian noise" }
+    { "gnoise",     2, 2, "di",    "SIGMA SEED",        "noise",     "[ext] additive Gaussian noise" },
+    { "median_fast", 1, 1, "i", "K", "filter", "Sliding histogram median, odd K from 3 to 15" },
+    { "amedian", 1, 1, "i", "MAX_K", "filter", "Adaptive median, grow 3x3 to odd MAX_K up to 15" }
 };
 
 const OpInfo *op_info(OpType type)
@@ -135,8 +137,13 @@ int op_parse_tokens(char **tokens, int ntok, Op *op, char *err, size_t errlen)
                 return 0;
             }
         } else if (kind == 'i') {
-            long v;
-            if (!util_parse_int(tok, &v) || v < -1000000L || v > 1000000L) {
+            long v = 0;
+            int seed = i == 1 && (idx == OP_SALTPEPPER || idx == OP_GNOISE);
+            if (seed && (!util_parse_int(tok, &v) || v < 0 || v > OP_SEED_MAX)) {
+                set_error(err, errlen, "seed must be an integer in 0..%ld", OP_SEED_MAX);
+                return 0;
+            }
+            if (!seed && (!util_parse_int(tok, &v) || v < -1000000L || v > 1000000L)) {
                 set_error(err, errlen, "parameter %d of '%s' must be an integer (got '%s'); usage: %s %s",
                           i + 1, info->name, tok, info->name, info->usage);
                 return 0;
@@ -155,7 +162,12 @@ int op_parse_tokens(char **tokens, int ntok, Op *op, char *err, size_t errlen)
                               i + 1, info->name, tok);
                     return 0;
                 }
-                v /= 100.0;
+                if (idx == OP_SALTPEPPER && i == 0) {
+                    v /= 100.0;
+                } else if (idx != OP_CONTRAST) {
+                    set_error(err, errlen, "percentages are only valid for density and contrast");
+                    return 0;
+                }
             } else if (!util_parse_double(tok, &v)) {
                 set_error(err, errlen, "parameter %d of '%s' must be a number (got '%s'); usage: %s %s",
                           i + 1, info->name, tok, info->name, info->usage);
@@ -207,7 +219,12 @@ void op_format(const Op *op, char *buf, size_t n)
         } else if (kind == 'i') {
             snprintf(part, sizeof part, " %ld", (long)op->p[i]);
         } else {
+            double parsed;
+            /* Keep short decimals readable, but never round a replay parameter. */
             snprintf(part, sizeof part, " %.10g", op->p[i]);
+            if (!util_parse_double(part, &parsed) || parsed != op->p[i]) {
+                snprintf(part, sizeof part, " %.17g", op->p[i]);
+            }
         }
         used = strlen(buf);
         if (used + strlen(part) < n) {
@@ -390,6 +407,8 @@ Image *op_apply(const Image *src, const Op *op, char *err, size_t errlen)
         return edge_canny(src, p[0], p[1], p[2], NULL, err, errlen);
     case OP_LBP:
         return lbp_image(src, op->nparams > 0 ? (LbpMode)as_int(p[0]) : LBP_BASIC, err, errlen);
+    case OP_MEDIAN_FAST: return filter_median_fast(src, as_int(p[0]), err, errlen);
+    case OP_MEDIAN_ADAPTIVE: return filter_median_adaptive(src, as_int(p[0]), err, errlen);
     case OP_SALTPEPPER:
         if (p[1] < 0) {
             set_error(err, errlen, "seed must not be negative");

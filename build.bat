@@ -31,7 +31,7 @@ if errorlevel 1 goto no_cl
 
 :have_cl
 cd /d "%PROJECT%"
-set MODULES=src\util.c src\image.c src\image_io.c src\transform.c src\intensity.c src\filter.c src\edge.c src\lbp.c src\noise.c src\metrics.c src\history.c src\ops.c src\session.c src\script.c src\samples.c src\experiment.c src\viewer.c src\input.c src\ui.c src\stats.c src\memcheck.c src\gui.c
+set MODULES=src\util.c src\image.c src\image_io.c src\transform.c src\intensity.c src\filter.c src\edge.c src\lbp.c src\noise.c src\metrics.c src\history.c src\ops.c src\session.c src\script.c src\samples.c src\experiment.c src\viewer.c src\input.c src\ui.c src\stats.c src\memcheck.c src\gui.c src\lab.c src\lab_window.c
 set COMMON=/nologo /std:c11 /W4 /WX /D_CRT_SECURE_NO_WARNINGS /Isrc
 rem /MANIFEST:EMBED keeps the manifest of src\gui.c (themed controls) inside the .exe
 set LIBS=user32.lib gdi32.lib comdlg32.lib comctl32.lib /link /MANIFEST:EMBED
@@ -44,18 +44,26 @@ if not exist build\test mkdir build\test
 
 echo Building imgproc.exe ...
 cl %COMMON% /O2 %MODULES% src\main.c /Fobuild\app\ /Fe:imgproc.exe %LIBS%
-if errorlevel 1 exit /b 1
+if errorlevel 1 goto failed
 
 echo Building test_runner.exe ...
 cl %COMMON% /O2 %MODULES% tests\test_main.c /Fobuild\test\ /Fe:test_runner.exe %LIBS%
-if errorlevel 1 exit /b 1
+if errorlevel 1 goto failed
 
 echo Build OK.
-if /i "%~1"=="test" (
-    .\test_runner.exe --md docs\TEST_RESULTS.md
-    exit /b %errorlevel%
-)
+if /i "%~1"=="test" goto run_tests
 exit /b 0
+
+:run_tests
+rem Return the runner's actual code outside an IF block, including under cmd /c.
+.\test_runner.exe --md docs\TEST_RESULTS.md
+exit /b %errorlevel%
+
+:failed
+exit /b 1
+
+:no_asan
+exit /b 2
 
 rem ---------------------------------------------------------------------
 :memcheck
@@ -65,9 +73,9 @@ if not exist %OUT%\test mkdir %OUT%\test
 set DBG=%COMMON% /Od /Zi /MDd /D_DEBUG /DIMGPROC_MEMCHECK
 echo Building memory-check versions ...
 cl %DBG% %MODULES% src\main.c /Fo%OUT%\app\ /Fd%OUT%\app\ /Fe:%OUT%\imgproc_memcheck.exe %LIBS%
-if errorlevel 1 exit /b 1
+if errorlevel 1 goto failed
 cl %DBG% %MODULES% tests\test_main.c /Fo%OUT%\test\ /Fd%OUT%\test\ /Fe:%OUT%\test_runner_memcheck.exe %LIBS%
-if errorlevel 1 exit /b 1
+if errorlevel 1 goto failed
 set EXE=%OUT%\imgproc_memcheck.exe
 call :scenarios %OUT% %EXE% %OUT%\test_runner_memcheck.exe
 
@@ -90,11 +98,11 @@ call :report_line menu_overwrite tests\out\menu_output_overwrite.txt
 findstr /c:"MEMCHECK" %OUT%\*.log tests\out\menu_output.txt tests\out\menu_output_eof.txt tests\out\menu_output_cancel.txt tests\out\menu_output_overwrite.txt | findstr /c:"FAIL" >nul
 if not errorlevel 1 (
     echo MEMORY CHECK FAILED - see %REPORT%
-    exit /b 1
+    goto failed
 )
 if defined SCENARIO_FAILED (
     echo A scenario returned an unexpected exit code - see %OUT%\*.log
-    exit /b 1
+    goto failed
 )
 echo All memory checks passed - report written to %REPORT%
 exit /b 0
@@ -103,6 +111,7 @@ exit /b 0
 set "LINE=no MEMCHECK line found"
 for /f "usebackq delims=" %%L in (`findstr /c:"MEMCHECK" "%~2"`) do set "LINE=%%L"
 >> %REPORT% echo ^| %~1 ^| %LINE% ^|
+if "%LINE%"=="no MEMCHECK line found" set SCENARIO_FAILED=1
 echo   %~1: %LINE%
 exit /b 0
 
@@ -116,13 +125,13 @@ if not exist "%VCToolsInstallDir%lib\x64\clang_rt.asan_dynamic-x86_64.lib" (
     echo AddressSanitizer is not installed in this Visual Studio. Add the component
     echo "C++ AddressSanitizer" ^(Microsoft.VisualStudio.Component.VC.ASAN^) with the
     echo Visual Studio Installer, or use "build.bat memcheck" for leak/overrun checks.
-    exit /b 2
+    goto no_asan
 )
 echo Building AddressSanitizer versions ...
 cl %ASANFLAGS% %MODULES% src\main.c /Fo%OUT%\app\ /Fd%OUT%\app\ /Fe:%OUT%\imgproc_asan.exe %LIBS%
-if errorlevel 1 exit /b 1
+if errorlevel 1 goto failed
 cl %ASANFLAGS% %MODULES% tests\test_main.c /Fo%OUT%\test\ /Fd%OUT%\test\ /Fe:%OUT%\test_runner_asan.exe %LIBS%
-if errorlevel 1 exit /b 1
+if errorlevel 1 goto failed
 rem the sanitizer runtime DLL lives next to cl.exe
 for %%D in (cl.exe) do set "CLDIR=%%~dp$PATH:D"
 copy /y "%CLDIR%clang_rt.asan_dynamic-x86_64.dll" %OUT%\ >nul
@@ -130,11 +139,11 @@ call :scenarios %OUT% %OUT%\imgproc_asan.exe %OUT%\test_runner_asan.exe
 findstr /c:"ERROR: AddressSanitizer" %OUT%\*.log tests\out\menu_output.txt tests\out\menu_output_eof.txt >nul
 if not errorlevel 1 (
     echo ADDRESS SANITIZER FOUND ERRORS - see %OUT%\*.log
-    exit /b 1
+    goto failed
 )
 if defined SCENARIO_FAILED (
     echo A scenario returned an unexpected exit code - see %OUT%\*.log
-    exit /b 1
+    goto failed
 )
 echo AddressSanitizer: no errors in any scenario.
 exit /b 0
@@ -152,9 +161,10 @@ echo   script
 if errorlevel 1 set SCENARIO_FAILED=1
 echo   failing_script (expected to stop with an error)
 %2 --script tests\data\failing_script.txt > %1\failing_script.log 2>&1
-if not errorlevel 1 set SCENARIO_FAILED=1
+if not "%errorlevel%"=="1" set SCENARIO_FAILED=1
 echo   batch (one input file is missing on purpose)
 %2 --batch scripts\batch_denoise.txt %1\batch data\smooth.pgm data\edges.pgm data\texture.pgm data\missing.pgm > %1\batch.log 2>&1
+if not "%errorlevel%"=="1" set SCENARIO_FAILED=1
 echo   experiment
 %2 --experiment %1\results > %1\experiment.log 2>&1
 if errorlevel 1 set SCENARIO_FAILED=1

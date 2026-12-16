@@ -162,7 +162,7 @@ int history_export(const History *h, const char *path, const char *last_saved,
     }
     fprintf(f, "\n#\n# ---- Effective pipeline (original -> current image) ----\n");
     if (h->source[0] != '\0') {
-        fprintf(f, "load %s\n", h->source);
+        fprintf(f, strchr(h->source, '#') ? "load \"%s\"\n" : "load %s\n", h->source);
     }
     for (i = 0; i < h->pipeline.count; i++) {
         fprintf(f, "%s\n", h->pipeline.items[i]);

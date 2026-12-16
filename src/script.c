@@ -147,6 +147,7 @@ void command_print_help(void)
     printf("    info                          size and statistics\n");
     printf("    view [COLS]                   ASCII preview\n");
     printf("    histogram [CSV]               show histogram (and export CSV)\n");
+    printf("    step N edit OP [PARAMS] | step N up/down/delete/toggle (1-based)\n");
     printf("    history [PATH]                show history (and export replayable script)\n");
     printf("    compare REF.pgm               MSE/PSNR/SSIM of current image vs REF\n");
     printf("    diff PATH [AMPLIFY]           save |current - original| image\n");
@@ -285,9 +286,15 @@ int command_execute(Session *s, const char *raw_line, ScriptContext *ctx,
     } else {
         snprintf(line, sizeof line, "%s", raw_line);
     }
-    hash = strchr(line, '#');
-    if (hash != NULL) {
-        *hash = '\0';
+    {
+        int quoted = 0;
+        for (hash = line; *hash; hash++) {
+            if (*hash == '"') quoted = !quoted;
+            if (!quoted && *hash == '#') {
+                *hash = '\0';
+                break;
+            }
+        }
     }
     util_trim(line);
     if (line[0] == '\0') {
@@ -381,6 +388,24 @@ int command_execute(Session *s, const char *raw_line, ScriptContext *ctx,
             printf("  histogram written to %s\n", arg);
         }
         return 1;
+    }
+    if (util_streq_nocase(cmd, "step")) {
+        static const char *const actions[] = {"edit", "delete", "up", "down", "toggle"};
+        long index;
+        int action;
+        Op replacement;
+        if (ntok >= 3 && util_parse_int(tok[1], &index) && index > 0) {
+            for (action = 0; action <= STEP_TOGGLE; action++) {
+                if (!util_streq_nocase(tok[2], actions[action])) continue;
+                if (action == STEP_EDIT) {
+                    if (!op_parse_tokens(tok+3, ntok-3, &replacement, err, errlen)) return 0;
+                } else if (ntok != 3) break;
+                return session_edit(s, (size_t)index, (StepAction)action,
+                                    action == STEP_EDIT ? &replacement : NULL, err, errlen);
+            }
+        }
+        set_error(err, errlen, "usage: step N edit OP [PARAMS] or step N up/down/delete/toggle");
+        return 0;
     }
     if (util_streq_nocase(cmd, "history")) {
         if (ntok > 1) {

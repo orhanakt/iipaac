@@ -362,8 +362,10 @@ static void filter_menu(Session *s)
     printf("   4. Erosion  (minimum filter)      [ext]\n");
     printf("   5. Dilation (maximum filter)      [ext]\n");
     printf("   6. Unsharp-mask sharpening        [ext]\n");
+    printf("   7. Sliding histogram median       [ext]\n");
+    printf("   8. Adaptive median (K = maximum)  [ext]\n");
     printf("   0. Back\n");
-    if (!input_int("  Choice: ", 0, 6, &choice) || choice == 0) return;
+    if (!input_int("  Choice: ", 0, 8, &choice) || choice == 0) return;
     for (;;) {
         if (!input_int_default("  Neighbourhood size K (3, 5, ... 15; Enter = 3): ", 3, 15, 3, &k)) return;
         if (k % 2 == 1) break;
@@ -392,6 +394,12 @@ static void filter_menu(Session *s)
             printf("    (sum of weights = %.6f)\n", sum);
         }
         { Op op = make_op(OP_GAUSSIAN, 2, (double)k, sigma, 0, 0); apply_op(s, &op); }
+        break;
+    }
+    case 7:
+    case 8: {
+        Op op = make_op(choice == 7 ? OP_MEDIAN_FAST : OP_MEDIAN_ADAPTIVE, 1, (double)k, 0, 0, 0);
+        apply_op(s, &op);
         break;
     }
     case 3: { Op op = make_op(OP_MEDIAN, 1, (double)k, 0, 0, 0); apply_op(s, &op); } break;
@@ -443,7 +451,7 @@ static void edge_menu(Session *s)
         char cmd[LINE_LEN], err[ERR_LEN];
         if (!input_line("  Prefix for stage files (e.g. out/canny): ", prefix, sizeof prefix) ||
             prefix[0] == '\0') return;
-        if (snprintf(cmd, sizeof cmd, "canny_stages %g %g %g \"%s\"", sigma, low, high, prefix) >=
+        if (snprintf(cmd, sizeof cmd, "canny_stages %.17g %.17g %.17g \"%s\"", sigma, low, high, prefix) >=
             (int)sizeof cmd) {
             printf("  Error: the prefix is too long.\n");
         } else if (!command_execute(s, cmd, NULL, err, sizeof err)) {
@@ -566,12 +574,12 @@ static void noise_menu(Session *s)
     switch (choice) {
     case 1:
         if (!input_double("  Noise density (0..1, e.g. 0.05 = 5%): ", 0.0, 1.0, &density) ||
-            !input_int_default("  Random seed (Enter = 1): ", 0, 1000000, 1, &seed)) return;
+            !input_int_default("  Random seed (Enter = 1): ", 0, OP_SEED_MAX, 1, &seed)) return;
         { Op op = make_op(OP_SALTPEPPER, 2, density, (double)seed, 0, 0); apply_op(s, &op); }
         break;
     case 2:
         if (!input_double("  Noise standard deviation (0..255): ", 0.0, 255.0, &sigma) ||
-            !input_int_default("  Random seed (Enter = 1): ", 0, 1000000, 1, &seed)) return;
+            !input_int_default("  Random seed (Enter = 1): ", 0, OP_SEED_MAX, 1, &seed)) return;
         { Op op = make_op(OP_GNOISE, 2, sigma, (double)seed, 0, 0); apply_op(s, &op); }
         break;
     case 3:

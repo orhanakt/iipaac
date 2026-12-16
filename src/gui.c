@@ -35,6 +35,7 @@
 #endif
 #endif
 #include "gui.h"
+#include "lab_window.h"
 #include "history.h"
 #include "image_io.h"
 #include "intensity.h"
@@ -60,6 +61,7 @@ static const char *const GUI_DEFAULTS[OP_COUNT] = {
     [OP_THRESHOLD] = "128",   [OP_ADAPTIVE] = "15 5",   [OP_MEAN] = "3",
     [OP_GAUSSIAN] = "5 1.4",  [OP_MEDIAN] = "3",        [OP_ERODE] = "3",
     [OP_DILATE] = "3",        [OP_UNSHARP] = "5 1 1.5", [OP_CANNY] = "1.4 20 50",
+    [OP_MEDIAN_FAST] = "5", [OP_MEDIAN_ADAPTIVE] = "7",
     [OP_SALTPEPPER] = "0.1 1", [OP_GNOISE] = "15 1"
 };
 
@@ -159,14 +161,14 @@ int gui_build_op(OpType type, const char *const texts[], int ntexts, Op *op,
 /* Control and command IDs (tools/gui_check.ps1 finds the controls by them). */
 enum {
     ID_OPEN = 101, ID_SAVE = 102, ID_UNDO = 103, ID_REDO = 104, ID_RESET = 105, ID_EXPORT = 106,
-    ID_EXIT = 120,
+    ID_LAB = 107, ID_EXIT = 120, ID_STEP = 240,
     ID_CATEGORY = 201, ID_OPLIST = 202, ID_DESC = 203, ID_APPLY = 204,
     ID_PLABEL = 210,                 /* 210..213: parameter labels */
     ID_PEDIT = 220,                  /* 220..223: parameter boxes  */
     ID_PIPELINE = 230, ID_LOG = 231, ID_MESSAGE = 232, ID_STATUS = 233
 };
 
-#define GUI_BUTTONS  6
+#define GUI_BUTTONS  7
 #define GUI_CAPTIONS 5
 
 typedef struct {
@@ -175,7 +177,7 @@ typedef struct {
     HWND button[GUI_BUTTONS], caption[GUI_CAPTIONS];
     HWND category, oplist, desc, apply;
     HWND plabel[GUI_MAX_PARAMS], pedit[GUI_MAX_PARAMS];
-    HWND pipeline, log, message, status;
+    HWND pipeline, log, message, status, steps[5];
     HFONT font, bold;
     int dpi;
     const char *categories[OP_COUNT];         /* distinct, in table order    */
@@ -191,9 +193,9 @@ typedef struct {
 } Gui;
 
 static const char *const BUTTON_TEXT[GUI_BUTTONS] = {
-    "Open...", "Save as...", "Undo", "Redo", "Restore original", "Export history..."
+    "Open...", "Save as...", "Undo", "Redo", "Restore original", "Export history...", "Analysis lab..."
 };
-static const int BUTTON_ID[GUI_BUTTONS] = { ID_OPEN, ID_SAVE, ID_UNDO, ID_REDO, ID_RESET, ID_EXPORT };
+static const int BUTTON_ID[GUI_BUTTONS] = { ID_OPEN, ID_SAVE, ID_UNDO, ID_REDO, ID_RESET, ID_EXPORT, ID_LAB };
 
 /* Same titles as the console menu entries 4..9. */
 static const char *category_title(const char *key)
@@ -543,6 +545,8 @@ static void gui_refresh(Gui *g)
     enable(g, 3, g->s.redo_count > 0);
     enable(g, 4, has);
     enable(g, 5, has);
+    enable(g, 6, has);
+    for (i = 0; i < 5; i++) EnableWindow(g->steps[i], h->pipeline.count > 0);
     EnableWindow(g->apply, has && selected_op(g) >= 0);
 
     snprintf(text, sizeof text, "%s%s - imgproc GUI", has ? file_part(g->s.filename) : "no image",
@@ -712,7 +716,11 @@ static void gui_create_controls(Gui *g)
         g->pedit[i] = add_control(g, "EDIT", "", ES_AUTOHSCROLL | WS_TABSTOP, WS_EX_CLIENTEDGE, ID_PEDIT + i);
     }
     g->apply = add_control(g, "BUTTON", "Apply", BS_DEFPUSHBUTTON | WS_TABSTOP, 0, ID_APPLY);
-    g->pipeline = add_control(g, "LISTBOX", "", list, WS_EX_CLIENTEDGE, ID_PIPELINE);
+    g->pipeline = add_control(g, "LISTBOX", "", list | LBS_NOTIFY | WS_TABSTOP, WS_EX_CLIENTEDGE, ID_PIPELINE);
+    for (i = 0; i < 5; i++) {
+        static const char *const labels[] = {"Replace", "Delete", "Up", "Down", "On/off"};
+        g->steps[i] = add_control(g, "BUTTON", labels[i], BS_PUSHBUTTON | WS_TABSTOP, 0, ID_STEP+i);
+    }
     g->log = add_control(g, "LISTBOX", "", list | LBS_NOSEL, WS_EX_CLIENTEDGE, ID_LOG);
     g->message = add_control(g, "STATIC", "", SS_LEFTNOWORDWRAP | SS_CENTERIMAGE | SS_NOPREFIX, 0, ID_MESSAGE);
     g->status = add_control(g, "STATIC", "", SS_LEFTNOWORDWRAP | SS_CENTERIMAGE | SS_NOPREFIX | SS_SUNKEN, 0,
@@ -780,7 +788,11 @@ static void gui_layout(Gui *g)
     x = rc.right - pad - rw;
     half = (bottom - top - 2 * lbl - pad) / 2;
     place(g->caption[3], x, top, rw, lbl);
-    place(g->pipeline, x, top + lbl, rw, half);
+    place(g->pipeline, x, top + lbl, rw, half - row - 2);
+    for (i = 0; i < 5; i++) {
+        int pos[] = {0, 68, 126, 163, 220, 280};
+        place(g->steps[i], x + S(g, pos[i]), top + lbl + half-row, S(g, pos[i+1]-pos[i])-1, row);
+    }
     place(g->caption[4], x, top + lbl + half + pad, rw, lbl);
     place(g->log, x, top + 2 * lbl + half + pad, rw, bottom - (top + 2 * lbl + half + pad));
 
@@ -797,10 +809,77 @@ static void gui_layout(Gui *g)
 
 /* ---- window procedure --------------------------------------------------- */
 
+/* Selecting an existing step copies its canonical parameters to the form. */
+static void select_step(Gui *g)
+{
+    int row = (int)SendMessageA(g->pipeline, LB_GETCURSEL, 0, 0), i, count;
+    const char *cmd;
+    char text[160], *tok[GUI_MAX_PARAMS+1];
+    Op op;
+    if (row < 1 || (size_t)row > g->s.history.pipeline.count) return;
+    cmd = g->s.history.pipeline.items[row-1];
+    if (!strncmp(cmd, "# off ", 6)) cmd += 6;
+    if (!op_parse_line(cmd, &op, NULL, 0)) return;
+    for (i = 0; i < g->ncategories; i++) {
+        if (!strcmp(g->categories[i], op_info(op.type)->category)) break;
+    }
+    SendMessageA(g->category, CB_SETCURSEL, i, 0);
+    gui_fill_operations(g);
+    for (i = 0; i < g->nshown; i++) if (g->shown[i] == (int)op.type) break;
+    SendMessageA(g->oplist, LB_SETCURSEL, i, 0);
+    gui_select_operation(g);
+    snprintf(text, sizeof text, "%s", cmd);
+    count = util_tokenize(text, tok, GUI_MAX_PARAMS+1);
+    for (i = 0; i < g->nparams; i++) SetWindowTextA(g->pedit[i], i+1 < count ? tok[i+1] : "");
+    set_message(g, 0, "Step %d selected. Change the form and click Replace to edit. Apply appends a new step.", row);
+}
+
+static void change_step(Gui *g, StepAction action)
+{
+    int row = (int)SendMessageA(g->pipeline, LB_GETCURSEL, 0, 0), i;
+    char err[ERR_LEN], values[GUI_MAX_PARAMS][64];
+    const char *args[GUI_MAX_PARAMS] = {NULL};
+    Op op;
+    if (row <= 0) { set_message(g, 1, "Select an operation in the pipeline first."); return; }
+    if (action == STEP_EDIT) {
+        for (i = 0; i < g->nparams; i++) {
+            GetWindowTextA(g->pedit[i], values[i], 64);
+            args[i] = values[i];
+        }
+        if (!gui_build_op((OpType)selected_op(g), args, g->nparams, &op, err, sizeof err)) {
+            set_message(g, 1, "%s", err);
+            return;
+        }
+    }
+    if (!session_edit(&g->s, (size_t)row, action, action == STEP_EDIT ? &op : NULL, err, sizeof err)) {
+        set_message(g, 1, "Pipeline unchanged: %s", err);
+        return;
+    }
+    gui_refresh(g);
+    if (action == STEP_UP) row--;
+    if (action == STEP_DOWN) row++;
+    if ((size_t)row > g->s.history.pipeline.count) row--;
+    SendMessageA(g->pipeline, LB_SETCURSEL, row, 0);
+    if (row > 0) select_step(g);
+    set_message(g, 0, "Pipeline rebuilt from original. Undo restores the previous sequence.");
+}
+
 static void gui_command(Gui *g, int id, int code)
 {
     char label[128], err[ERR_LEN];
     switch (id) {
+    case ID_PIPELINE:
+        if (code == LBN_SELCHANGE) select_step(g);
+        break;
+    case ID_STEP: case ID_STEP+1: case ID_STEP+2: case ID_STEP+3: case ID_STEP+4:
+        change_step(g, (StepAction)(id-ID_STEP));
+        break;
+    case ID_LAB:
+        if (session_has_image(&g->s) && lab_window(g->hwnd, g->font, g->bold, g->dpi, &g->s)) {
+            gui_refresh(g);
+            set_message(g, 0, "Lab result applied. Undo restores the input.");
+        }
+        break;
     case ID_OPEN: gui_open(g); break;
     case ID_SAVE: gui_save(g); break;
     case ID_EXPORT: gui_export_history(g); break;
@@ -904,6 +983,7 @@ static HMENU gui_create_menu(void)
     AppendMenuA(edit, MF_STRING, ID_RESET, "Restore &original");
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)file, "&File");
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)edit, "&Edit");
+    AppendMenuA(bar, MF_STRING, ID_LAB, "&Analysis lab...");
     return bar;
 }
 
@@ -932,7 +1012,7 @@ int gui_run(const char *initial_path)
     g.save_filter = 1;
     SetProcessDPIAware();   /* sharp text on high-dpi screens; sizes are scaled by S() */
     icc.dwSize = sizeof icc;
-    icc.dwICC = ICC_STANDARD_CLASSES;
+    icc.dwICC = ICC_STANDARD_CLASSES | ICC_BAR_CLASSES;
     InitCommonControlsEx(&icc);
     screen = GetDC(NULL);
     g.dpi = GetDeviceCaps(screen, LOGPIXELSY);

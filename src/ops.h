@@ -20,10 +20,12 @@ typedef enum {
     OP_SOBEL, OP_PREWITT, OP_CANNY,
     OP_LBP,
     OP_SALTPEPPER, OP_GNOISE,
+    OP_MEDIAN_FAST, OP_MEDIAN_ADAPTIVE,
     OP_COUNT
 } OpType;
 
 #define OP_MAX_PARAMS 5
+#define OP_SEED_MAX 2147483647L
 
 typedef struct {
     OpType type;

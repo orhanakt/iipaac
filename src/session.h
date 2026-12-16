@@ -56,6 +56,11 @@ int session_set_image(Session *s, Image *img, const char *label, char *err, size
 /* Apply an operation to the current image. */
 int session_apply(Session *s, const Op *op, char *err, size_t errlen);
 
+/* One-based step numbers. All changes replay from the original and commit atomically. */
+typedef enum { STEP_EDIT, STEP_REMOVE, STEP_UP, STEP_DOWN, STEP_TOGGLE } StepAction;
+int session_edit(Session *s, size_t step, StepAction action, const Op *replacement, char *err, size_t n);
+int session_append(Session *s, const Op *ops, int count, char *err, size_t n);
+
 int session_undo(Session *s, char *label_out, size_t n, char *err, size_t errlen);
 int session_redo(Session *s, char *label_out, size_t n, char *err, size_t errlen);
 

@@ -270,7 +270,11 @@ Image *intensity_adaptive_threshold(const Image *src, int k, int c, char *err, s
         set_error(err, errlen, "out of memory");
         return NULL;
     }
-    filter_box_mean_double(src, k, mean);
+    if (!filter_box_mean_double(src, k, mean)) {
+        free(mean);
+        set_error(err, errlen, "out of memory computing local means");
+        return NULL;
+    }
     dst = image_create(src->width, src->height, src->maxval);
     if (dst == NULL) {
         free(mean);
@@ -372,14 +376,14 @@ Image *intensity_abs_diff(const Image *a, const Image *b, int amplify,
     if (amplify < 1) {
         amplify = 1;
     }
-    dst = image_create(a->width, a->height, a->maxval > b->maxval ? a->maxval : b->maxval);
+    dst = image_create(a->width, a->height, a->maxval == b->maxval ? a->maxval : 255);
     if (dst == NULL) {
         set_error(err, errlen, "out of memory");
         return NULL;
     }
     n = image_pixel_count(a);
     for (i = 0; i < n; i++) {
-        int d = abs((int)a->pixels[i] - (int)b->pixels[i]) * amplify;
+        int d = abs(image_sample(a, i, dst->maxval) - image_sample(b, i, dst->maxval)) * clamp_int(amplify, 1, 255);
         dst->pixels[i] = (unsigned char)clamp_int(d, 0, dst->maxval);
     }
     return dst;

@@ -31,6 +31,10 @@ Image *filter_gaussian(const Image *src, int k, double sigma, char *err, size_t 
 /* Median filter: middle value of the sorted k*k neighbourhood. */
 Image *filter_median(const Image *src, int k, char *err, size_t errlen);
 
+/* Sliding histogram median and adaptive median (3..max_k in odd steps). */
+Image *filter_median_fast(const Image *src, int k, char *err, size_t errlen);
+Image *filter_median_adaptive(const Image *src, int max_k, char *err, size_t errlen);
+
 /* Extension: morphological erosion (min) / dilation (max). */
 Image *filter_min(const Image *src, int k, char *err, size_t errlen);
 Image *filter_max(const Image *src, int k, char *err, size_t errlen);
@@ -49,6 +53,6 @@ int filter_gaussian_double(const double *src, double *dst, int w, int h,
                            int k, double sigma);
 
 /* Box mean of an image into a double buffer (replicate border). */
-void filter_box_mean_double(const Image *src, int k, double *out);
+int filter_box_mean_double(const Image *src, int k, double *out);
 
 #endif

@@ -284,7 +284,13 @@ static int measure_image(const ExperimentConfig *cfg, const Results *r, int im,
         set_error(err, errlen, "out of memory");
         return 0;
     }
-    edge_gradients(clean, EDGE_SOBEL, NULL, NULL, mag);
+    if (!edge_gradients(clean, EDGE_SOBEL, NULL, NULL, mag)) {
+        free(mag);
+        free(mask);
+        image_free(clean);
+        set_error(err, errlen, "out of memory computing edge mask");
+        return 0;
+    }
     for (i = 0; i < n; i++) {
         mask[i] = (unsigned char)(mag[i] >= cfg->edge_threshold);
         edge_count += mask[i];
@@ -313,7 +319,12 @@ static int measure_image(const ExperimentConfig *cfg, const Results *r, int im,
                 return 0;
             }
             nm = res_n(r, im, di, s);
-            metrics_compare(clean, noisy, &qm, NULL, 0);
+            if (!metrics_compare(clean, noisy, &qm, err, errlen)) {
+                image_free(noisy);
+                free(mask);
+                image_free(clean);
+                return 0;
+            }
             nm->mse = qm.mse;
             nm->psnr = qm.psnr;
             nm->ssim = qm.ssim;
@@ -356,7 +367,13 @@ static int measure_image(const ExperimentConfig *cfg, const Results *r, int im,
                         out = tmp;
                     }
                     m->t_mean /= cfg->repetitions;
-                    metrics_compare(clean, out, &qm, NULL, 0);
+                    if (!metrics_compare(clean, out, &qm, err, errlen)) {
+                        image_free(out);
+                        image_free(noisy);
+                        free(mask);
+                        image_free(clean);
+                        return 0;
+                    }
                     m->mse = qm.mse;
                     m->psnr = qm.psnr;
                     m->ssim = qm.ssim;

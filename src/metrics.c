@@ -18,12 +18,18 @@
 #include <windows.h>
 #endif
 
+static int common_range(const Image *a, const Image *b)
+{
+    return a->maxval == b->maxval ? a->maxval : 255;
+}
+
 double metrics_mse(const Image *a, const Image *b)
 {
     size_t i, n = image_pixel_count(a);
+    int range = common_range(a, b);
     double sum = 0.0;
     for (i = 0; i < n; i++) {
-        double d = (double)a->pixels[i] - (double)b->pixels[i];
+        double d = image_sample(a, i, range) - image_sample(b, i, range);
         sum += d * d;
     }
     return sum / (double)n;
@@ -44,7 +50,8 @@ double metrics_psnr(double mse, int maxval)
 double metrics_ssim(const Image *a, const Image *b)
 {
     int w = a->width, h = a->height, win = 7, x, y;
-    double L = (double)(a->maxval > b->maxval ? a->maxval : b->maxval);
+    int range = common_range(a, b);
+    double L = range;
     double c1 = (0.01 * L) * (0.01 * L), c2 = (0.03 * L) * (0.03 * L);
     double total = 0.0;
     long windows = 0;
@@ -65,7 +72,8 @@ double metrics_ssim(const Image *a, const Image *b)
     }
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) {
-            double va = IMG_AT(a, x, y), vb = IMG_AT(b, x, y);
+            size_t pixel = (size_t)y * w + x;
+            double va = image_sample(a, pixel, range), vb = image_sample(b, pixel, range);
             size_t i = (size_t)(y + 1) * stride + (size_t)(x + 1);
             size_t up = i - stride, left = i - 1, ul = i - stride - 1;
             sa[i] = va + sa[up] + sa[left] - sa[ul];
@@ -104,6 +112,7 @@ int metrics_compare(const Image *reference, const Image *test, QualityMetrics *m
 {
     size_t i, n;
     double abs_sum = 0.0;
+    int range;
     if (reference == NULL || test == NULL) {
         set_error(err, errlen, "missing image");
         return 0;
@@ -113,14 +122,15 @@ int metrics_compare(const Image *reference, const Image *test, QualityMetrics *m
                   reference->width, reference->height, test->width, test->height);
         return 0;
     }
+    range = common_range(reference, test);
     n = image_pixel_count(reference);
     for (i = 0; i < n; i++) {
-        abs_sum += fabs((double)reference->pixels[i] - (double)test->pixels[i]);
+        abs_sum += fabs((double)image_sample(reference, i, range) - image_sample(test, i, range));
     }
     m->mse = metrics_mse(reference, test);
     m->mae = abs_sum / (double)n;
     m->perfect = m->mse == 0.0;
-    m->psnr = metrics_psnr(m->mse, reference->maxval);
+    m->psnr = metrics_psnr(m->mse, range);
     m->ssim = metrics_ssim(reference, test);
     if (m->ssim < -1.5) {
         set_error(err, errlen, "out of memory computing SSIM");

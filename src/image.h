@@ -47,6 +47,9 @@ int clamp_int(int v, int lo, int hi);
 /* Round a double and clamp it to [0, maxval]. */
 unsigned char clamp_round(double v, int maxval);
 
+/* Compare at native range when equal, otherwise use the display range 0..255. */
+int image_sample(const Image *img, size_t index, int range);
+
 /* Pixel with replicated border (coordinates outside are clamped). */
 int image_get_replicate(const Image *img, int x, int y);
 

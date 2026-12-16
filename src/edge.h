@@ -25,7 +25,7 @@ typedef enum { EDGE_SOBEL = 0, EDGE_PREWITT = 1 } EdgeKernel;
 
 /* Normalised gradients of an image (0..255 scale). gx, gy, mag may be
  * NULL if not needed. Each buffer holds width*height doubles. */
-void edge_gradients(const Image *src, EdgeKernel kernel, double *gx, double *gy, double *mag);
+int edge_gradients(const Image *src, EdgeKernel kernel, double *gx, double *gy, double *mag);
 
 /* Gradients of a double buffer (already 0..255 scaled), Sobel normalised. */
 void edge_gradients_double(const double *in, int w, int h, EdgeKernel kernel,

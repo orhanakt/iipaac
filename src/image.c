@@ -105,6 +105,11 @@ unsigned char clamp_round(double v, int maxval)
     return (unsigned char)(int)floor(v + 0.5);
 }
 
+int image_sample(const Image *img, size_t index, int range)
+{
+    return ((int)img->pixels[index] * range + img->maxval / 2) / img->maxval;
+}
+
 int image_get_replicate(const Image *img, int x, int y)
 {
     x = clamp_int(x, 0, img->width - 1);

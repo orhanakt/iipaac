@@ -16,7 +16,7 @@ typedef struct {
 } QualityMetrics;
 
 /* Compare `test` against `reference`. Both must have the same size.
- * MAX for PSNR is the reference's maxval. Returns 1 on success. */
+ * Mixed ranges use rounded 0..255 samples. Equal ranges keep the original MAX. Returns 1 on success. */
 int metrics_compare(const Image *reference, const Image *test, QualityMetrics *m,
                     char *err, size_t errlen);
 

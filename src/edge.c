@@ -48,14 +48,15 @@ void edge_gradients_double(const double *in, int w, int h, EdgeKernel kernel,
     }
 }
 
-void edge_gradients(const Image *src, EdgeKernel kernel, double *gx, double *gy, double *mag)
+int edge_gradients(const Image *src, EdgeKernel kernel, double *gx, double *gy, double *mag)
 {
     double *in = image_to_255(src);
     if (in == NULL) {
-        return;
+        return 0;
     }
     edge_gradients_double(in, src->width, src->height, kernel, gx, gy, mag);
     free(in);
+    return 1;
 }
 
 Image *edge_detect(const Image *src, EdgeKernel kernel, double threshold,

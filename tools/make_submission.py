@@ -1,16 +1,19 @@
 """Build the submission folder for CS3005 Term Project 1.
 
-Run from the project root:   python tools/make_submission.py
+Run from the repository root with python tools/make_submission.py.
+Add --final after committing the report to reuse that exact PDF and package the revision.
 
 It prints three PDFs with Microsoft Edge (or Chrome) in headless mode:
   * CS3005_Project1_Report.pdf                    (report/CS3005_Project1_Report.html)
   * CS3005_Project1_Test_Document.pdf             (docs/TEST_RESULTS.md, MEMORY_CHECK.md, MUTATION_TESTING.md)
   * CS3005_Project1_Contributions_and_AI_Use.pdf  (docs/CONTRIBUTIONS.md, docs/AI_USE_STATEMENT.md)
-and copies them, the sources, data, tests, results and documentation into
+and copies them, the sources, data, tests, results, documentation and the commit
+history (docs/COMMIT_HISTORY.txt) into
 submission/CS3005_Project1_240201009_230201023/, ready to be zipped and uploaded.
 Only files known to git (tracked or new, not ignored) are copied, so build outputs
 never end up in the submission.
 """
+import argparse
 import html
 import os
 import re
@@ -18,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -159,9 +163,10 @@ def print_pdf(browser, html_file, pdf_file):
     print("  %-45s %7d KB" % (pdf_file.name, pdf_file.stat().st_size // 1024))
 
 
-def project_files():
+def project_files(tracked_only=False):
     """Files git knows about (tracked or new and not ignored) that belong in the submission."""
-    res = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+    extra = [] if tracked_only else ["--others", "--exclude-standard"]
+    res = subprocess.run(["git", "ls-files", "--cached", *extra, "-z"],
                          cwd=ROOT, check=True, capture_output=True)
     for name in sorted(n for n in res.stdout.decode("utf-8").split("\0") if n):
         if name in EXCLUDE or not (ROOT / name).is_file():
@@ -170,7 +175,31 @@ def project_files():
             yield name
 
 
-def main():
+def write_commit_history(path):
+    """Version-control evidence: every commit with date, author, subject and changed files."""
+    log = subprocess.run(["git", "log", "--reverse", "--date=format:%Y-%m-%d %H:%M", "--stat=100",
+                          "--format=commit %h   %ad   %an%n    %s%n"],
+                         cwd=ROOT, check=True, capture_output=True).stdout.decode("utf-8")
+    count = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=ROOT, check=True,
+                           capture_output=True).stdout.decode().strip()
+    rev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    header = ("Commit history of https://github.com/orhanakt/iipaac (oldest first)\n"
+              f"Submission revision: {rev}\n"
+              "CS3005 Term Project 1 - Orhan Akturk (240201009), Havana Sinem Mulayim (230201023)\n"
+              "%s commits. Generated with: git log --reverse --stat\n\n" % count)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(header + log, encoding="utf-8", newline="\r\n")
+
+
+def main(final=False):
+    out = OUT.with_name(NAME + "_Final") if final else OUT
+    if final:
+        dirty = subprocess.check_output(["git", "status", "--porcelain", "--", *INCLUDE_FILES,
+                                         *INCLUDE_DIRS, "report/"], cwd=ROOT, text=True, encoding="utf-8")
+        if dirty:
+            sys.exit("Commit project changes before packaging the final revision.\n" + dirty)
+        if out.exists() or out.with_suffix(".zip").exists():
+            sys.exit("The final package already exists. Move it first to preserve the old copy.")
     browser = find_browser()
     group = "Orhan Akt&uuml;rk (240201009) &middot; Havana Sinem M&uuml;layim (230201023)"
     tmp = Path(tempfile.mkdtemp(prefix="imgproc_sub_"))
@@ -197,27 +226,41 @@ def main():
             md_to_html(re.sub(r"^CS3005 Term Project 1 .*$", "", read("docs/AI_USE_STATEMENT.md"), flags=re.M),
                        skip_title=True)), encoding="utf-8")
 
-        if OUT.exists():
-            shutil.rmtree(OUT)
-        OUT.mkdir(parents=True)
+        if not final and out.exists():
+            shutil.rmtree(out)
+        out.mkdir(parents=True)
         print("Printing PDFs:")
         report_pdf = ROOT / "report" / "CS3005_Project1_Report.pdf"
-        print_pdf(browser, ROOT / "report" / "CS3005_Project1_Report.html", report_pdf)
-        shutil.copy2(report_pdf, OUT / report_pdf.name)
-        print_pdf(browser, test_html, OUT / "CS3005_Project1_Test_Document.pdf")
-        print_pdf(browser, contrib_html, OUT / "CS3005_Project1_Contributions_and_AI_Use.pdf")
+        if not final:
+            print_pdf(browser, ROOT / "report" / "CS3005_Project1_Report.html", report_pdf)
+        shutil.copy2(report_pdf, out / report_pdf.name)
+        print_pdf(browser, test_html, out / "CS3005_Project1_Test_Document.pdf")
+        print_pdf(browser, contrib_html, out / "CS3005_Project1_Contributions_and_AI_Use.pdf")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
     count = 0
-    for name in project_files():
-        dst = OUT / name
+    for name in project_files(tracked_only=final):
+        dst = out / name
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, dst)
         count += 1
-    print("Copied %d project files." % count)
-    print("Submission folder: %s" % OUT)
+    write_commit_history(out / "docs" / "COMMIT_HISTORY.txt")
+    print("Copied %d project files and wrote docs/COMMIT_HISTORY.txt." % count)
+    print("Submission folder: %s" % out)
+    if final:
+        archive = out.with_suffix(".zip")
+        with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as z:
+            for file in sorted(out.rglob("*")):
+                if file.is_file():
+                    z.write(file, NAME + "/" + file.relative_to(out).as_posix())
+        with zipfile.ZipFile(archive) as z:
+            if z.testzip() is not None:
+                sys.exit("Archive verification failed.")
+        print("Verified archive: %s" % archive)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--final", action="store_true", help="Package a clean revision with its committed report.")
+    main(final=parser.parse_args().final)

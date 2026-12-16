@@ -152,7 +152,7 @@ both is what keeps the history exact after undo, redo and reset.
 
 ## 3. Memory ownership rules
 
-The program never leaks (verified by `build.bat memcheck`, see `docs/MEMORY_CHECK.md`) because
+The debug heap checks the scenarios in `docs/MEMORY_CHECK.md`. In the implementation,
 every allocation follows one of these rules:
 
 | Rule | Examples |
@@ -210,10 +210,11 @@ every allocation follows one of these rules:
      `window[4]` into the **new** image;
    * back in `session_apply`: if the result is `NULL`, return 0 — `current` was never touched.
      The result's size is compared with `op_expected_size` (for a median: unchanged); a mismatch
-     would be reported and the result freed. Otherwise `op_format` turns the `Op` back into the text `"median 3"`; `stack_push` stores the
-     old `current` **and a copy of the pipeline** on the undo stack; `sl_push` appends
-     `"median 3"` to the pipeline; `current = result`; the redo stack is cleared; the log gets
-     `"median 3"`; `dirty = 1`.
+     would be reported and the result freed. Otherwise `op_format` produces `"median 3"`.
+     The function copies the current pipeline, appends the new command and records the log
+     entry before committing. If any allocation fails it discards the candidate result.
+     `commit` moves the original pipeline and current image to the undo stack, installs
+     the prepared pair, clears redo and marks the session dirty.
 5. `apply_op` prints `OK: median 3 (256x256 -> 256x256, 2.1 ms)`.
 
 ### 5.2 The same operation from a script line
@@ -228,7 +229,7 @@ replays to the identical image (tests T70, T74, T76).
 ### 5.3 Undo
 
 `session_undo` (`session.c`) takes the top undo entry `e`, pushes the **current** state onto the
-redo stack with the same label, then sets `current = e->image` and copies `e->pipeline` back into
+redo stack with the same label, then sets `current = e->image` and moves `e->pipeline` back into
 the history; it logs `undo (reverted: median 3)` and clears the entry. No image is copied:
 pointers move between `current` and the two stacks. `session_redo` is the mirror image.
 `session_reset` is undoable because it pushes the current state like any operation.
@@ -340,6 +341,7 @@ rotations (180 → 45); a 90° image rotation shifts the bits by 2, so the histo
 * Salt-and-pepper picks **exactly** `round(density·N)` different pixels with a partial
   Fisher–Yates shuffle of the index array; the first half become 0, the rest M (test T60). It works
   on a clone, so the clean image is untouched (test T61).
+* When maximum gray values differ, comparisons and difference images put both inputs on a common 0–255 scale. Equal ranges keep their native units.
 * `metrics_psnr` returns `HUGE_VAL` (infinity) when MSE = 0; it is printed as
   "inf (perfect reconstruction)". SSIM uses 7×7 windows whose sums come from integral images
   (O(N)).
@@ -370,7 +372,7 @@ A hypothesis is "supported" only when the whole interval is on the predicted sid
 | Fixed undo depth (32) | unlimited | bounded memory: at most 32 + 32 + 2 images per session |
 | Own random generator | `rand()` | `rand()` differs between compilers, so seeds would not be reproducible |
 | Mean filter with separable sums | direct k×k sums | identical exact integer result, faster |
-| Median with insertion sort | histogram (Huang) median | simplest correct method for k ≤ 15; speed is reported honestly in the experiment |
+| Sorting median as a reference | sliding histogram in `median_fast` | both use replicated borders. The photo study checks pixel equality before comparing times |
 
 ## 8. Known limitations
 
@@ -379,7 +381,7 @@ A hypothesis is "supported" only when the whole interval is on the predicted sid
 * The graphical viewer and the graphical interface exist only on Windows (the ASCII preview and
   the console menu work everywhere). The GUI uses the ANSI ("A") Windows functions like the rest of
   the program uses `fopen`, so file names must be representable in the Windows code page.
-* In scripts, `#` starts a comment, so file names containing `#` cannot be used there.
+* In scripts, an unquoted `#` starts a comment. Quote file names such as `"images/frame#2.pgm"`.
 * AddressSanitizer is not installed on the development machine; locally, leaks and buffer
   overruns are checked with the debug heap (`build.bat memcheck`). The gcc and clang builds
   (warnings as errors) and the AddressSanitizer/UBSan run happen in the CI workflow on every
@@ -389,7 +391,7 @@ A hypothesis is "supported" only when the whole interval is on the predicted sid
 
 | What | Where | How to regenerate |
 |---|---|---|
-| 109 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
+| 127 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
 | Memory: 0 leaks in every program mode, including the GUI | `docs/MEMORY_CHECK.md` | `build.bat memcheck` |
 | Test-suite strength: 39 deliberate bugs, all detected | `docs/MUTATION_TESTING.md` | `python tools/mutation_test.py` |
 | Graphical viewer shows both images, program exits normally | `docs/images/viewer_original_vs_current.png` | `powershell -File tools\viewer_check.ps1` |
@@ -506,3 +508,26 @@ One table row and one `case` (§7) are still all the menu-independent code needs
 new operation automatically. If it has required parameters, also add example values to
 `GUI_DEFAULTS` in `gui.c` — otherwise T108 fails, because the form would offer the operation with
 empty required boxes.
+
+## 11. Analysis lab and editable pipeline
+
+* `lab.c` owns the comparison calculations. The six filters share one noisy image, and
+  quality is measured against the unchanged reference. The CSV and screen use the same
+  results. The Canny preview collects five stages of the same detector used by scripts.
+  LBP compares normalized histograms after excluding the outer border.
+* `lab_window.c` owns the Windows controls and the temporary preview. Closing the lab
+  frees the preview. Applying noise and a selected filter records two commands together
+  so that one Undo restores the input. Before/after comparison requires matching dimensions.
+* `session_edit` changes a candidate list. `rebuild` replays it on a clone of the original
+  and skips disabled lines prefixed with `# off `. Only a successful replay replaces the
+  current result. An invalid downstream crop, for example, leaves both stacks unchanged.
+  Exported disabled steps are comments, so scripts also skip them.
+* `median_fast K` removes the outgoing column and adds the incoming column to a histogram.
+  Sixteen groups of sixteen bins locate the middle rank. `amedian MAX_K` starts at 3×3,
+  expanding by one ring until the median lies strictly between the extremes. It keeps
+  a non-extreme centre or substitutes the median. At the size limit it can fall back to
+  the median. Both filters replicate borders and read an unchanged source.
+* T110–T127 cover the fixes, algorithms, comparisons, replay and failed edits.
+  `tools/gui_check.ps1` exercises the four lab tabs and the pipeline controls.
+  `scripts/lab_demo.txt` exercises the portable commands. See `results/photos/README.md`
+  for the separate photo study and the speed comparison.

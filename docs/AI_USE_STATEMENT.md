@@ -2,12 +2,19 @@
 
 CS3005 Term Project 1 — Orhan Aktürk (240201009), Havana Sinem Mülayim (230201023)
 
-**Tools used.** Claude Code (Anthropic).
+**Tools used.** Claude Code (Anthropic) and Codex (OpenAI).
 
 **Main purposes.** Generating and debugging code, designing test cases, explaining
 algorithms (Canny hysteresis, LBP, SSIM, paired confidence intervals), building the
 verification scripts (memory check, mutation testing, GUI check, CI), and drafting and
 editing the documentation and the report.
+
+Codex reviewed the specification, proposed and implemented the lab, pipeline edits,
+median extensions and reliability fixes, prepared additional tests and helped update
+the report. Its checks included a close-threshold replay, mixed-range comparison,
+pixel equality against the sorting median, Win32 control tests and repeated experiments.
+GCC and MinGW flagged possible truncation when disabling a step. Codex added a length
+check and extended T122 to check both sides of the limit. The photo study uses public sample data credited in `data/photos/README.md`.
 
 **How we verified and corrected the outputs (examples).**
 
@@ -23,5 +30,5 @@ editing the documentation and the report.
   files were overwritten without asking (T90), and the command prompt could discard unsaved
   work (T83).
 * All results in the report come from running the program. Before submission we re-ran the
-  experiment, which reproduced every stored value exactly, and checked the images and charts
+  experiment, which reproduced the quality values exactly (timings vary), and checked the images and charts
   visually.

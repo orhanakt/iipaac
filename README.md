@@ -51,6 +51,39 @@ are part of Windows. Nothing else.
 .\imgproc.exe --ops                             # list every operation / command
 ```
 
+### Analysis lab and additional experiment
+
+Start `.\imgproc.exe --gui data\scene.pgm` on Windows. **Analysis lab** opens a separate preview.
+Closing the window discards the preview. Apply result records one undo action and replayable commands.
+Mouse wheel zooms the panels together. Drag to pan. Fit resets the viewport.
+
+| View | Controls and interpretation |
+|---|---|
+| Filter comparison | Treat the current image as the clean reference. Adjust noise and seed. Six filters use one noisy copy. Green marks best scores and fastest time. Click an output or use the selector, then apply or export all six rows to CSV. |
+| Canny stages | Adjust sigma, low and high or choose a preset. The preview shows the five stages and final edge count. Low must be below high. |
+| LBP texture | A is the current image. Open another PGM as B, rotate A into B, or use the original. Choose Basic, rotation invariant or uniform. Hover inside A to inspect the 3×3 neighbourhood and code. L1 and chi-square measure descriptor differences. |
+| Before / after | Original on the left and current on the right. Drag the divider or use its slider, right-drag to pan. Hover for pixel values. Difference heatmap uses dark blue through red to yellow. Matching dimensions are required. |
+
+![Shared noise and six outputs](docs/images/lab_filters.png)
+
+**Edit a pipeline.** Select a numbered operation on the right. Replace uses the form values. Delete,
+Up, Down and On/off rebuild the sequence from the original. Apply appends a new step. A failure
+leaves the current image and both stacks intact. Export history saves the effective script. Disabled
+lines appear as comments and stay inactive on replay. A saved, unchanged image includes its save command,
+so check the target before replaying. Quote file names containing `#`.
+
+**Console equivalents.** Use menu 6 for the two new medians or menu 16 for the commands below.
+The photo study is additional to the required experiment, which remains unchanged.
+
+```powershell
+.\imgproc.exe --script scripts\lab_demo.txt
+.\imgproc.exe --photo-study build\photo-replay
+```
+
+The second command reads three bundled photographs and writes a plan, 900 measurements and 27 speed
+trials. See [the supplementary analysis](results/photos/README.md) and [image credits](data/photos/README.md).
+Use an empty destination for a new run to keep the recorded CSV files.
+
 ### Interactive menu
 ```
    1. Load image               2. Save current image
@@ -120,6 +153,7 @@ Menu option 16 and script files use the same command language: one command per l
 |---|---|
 | `load PATH` · `save PATH [p2\|p5]` · `export_bmp PATH` · `mkdir DIR` | file handling |
 | `undo` · `redo` · `reset` | history control |
+| `step N edit OP [ARGS]` · `step N up` · `step N down` · `step N delete` · `step N toggle` | edit 1-based pipeline steps |
 | `info` · `view [COLS]` · `histogram [CSV]` · `history [PATH]` | inspection / export |
 | `compare REF.pgm` · `diff PATH [AMP]` | MSE / PSNR / SSIM, difference image |
 | `lbp_hist CSV [MODE]` · `lbp_compare PATH [MODE] [l1\|chi2\|inter]` | texture |
@@ -129,7 +163,7 @@ Menu option 16 and script files use the same command language: one command per l
 |---|---|
 | geometry | `enlarge F` · `reduce D [discard\|reject]` · `resize W H` · `rotate 90\|180\|270` · `rotate_any DEG [EXPAND] [FILL]` · `flip h\|v` · `crop X Y W H` |
 | intensity | `negative` · `brightness OFF` · `contrast [LOW% HIGH%]` · `gamma G` · `threshold T` · `otsu` · `adaptive K C` · `equalize` · `normalize` |
-| filters | `mean K` · `gaussian K SIGMA` · `median K` · `erode K` · `dilate K` · `unsharp K SIGMA AMOUNT` |
+| filters | `mean K` · `gaussian K SIGMA` · `median K` · `median_fast K` · `amedian MAX_K` · `erode K` · `dilate K` · `unsharp K SIGMA AMOUNT` |
 | edges | `sobel [T]` · `prewitt [T]` · `canny SIGMA LOW HIGH` |
 | texture | `lbp [basic\|ri\|uniform]` |
 | noise | `saltpepper DENSITY SEED` · `gnoise SIGMA SEED` |
@@ -155,6 +189,8 @@ path and the output directory.
 | **Canny** | Gaussian smoothing (kernel 2⌈3σ⌉+1) → Sobel magnitude/direction → non-maximum suppression (4 directions) → double threshold (`low < high` enforced) → hysteresis by flood fill from strong pixels through 8-connected weak pixels, which follows chains of any length (test T53). |
 | **LBP** | Neighbours visited clockwise from the top-left; top-left = bit 7 (MSB) … left = bit 0; bit = 1 if neighbour ≥ centre. Border pixels are 0 in the LBP image and **excluded** from the normalised 256-bin histogram. Distances: L1 (sum of absolute differences, 0–2), χ², 1 − intersection. A small distance means similar texture descriptors only, not the same object. |
 | **Noise** | Own PRNG (splitmix64 + xorshift64*), so seeds reproduce across compilers. Exactly `round(density·N)` distinct pixels are chosen (partial Fisher–Yates), half pepper (0) and half salt (maxval). The clean image is never modified. |
+| **Parameter units** | `contrast 2% 98%` equals `contrast 2 98`. `saltpepper 5% 20261128` uses density 0.05. Seed range is 0 to 2147483647. |
+| **Mixed ranges** | For different maxval values, comparison and difference use rounded 0–255 samples. Equal ranges retain native units. |
 | **PSNR** | `10·log10(M²/MSE)`; when MSE = 0 it is reported as `inf (perfect reconstruction)`. |
 | **Failure safety** | Operations always produce a new image; the current image is replaced only on success. A failed load keeps the previous image. Unsaved changes trigger save / discard / cancel before loading or exiting. Menu dialogs ask before overwriting an existing file. |
 | **Pixel data must match the header** | A P2 file with fewer *or more* values than width × height is rejected (trailing whitespace and comments are fine). In P5, bytes after the image are ignored, because Netpbm allows several images in one file. |
@@ -177,6 +213,8 @@ User interaction, core processing and file handling live in separate modules:
 | `src/transform.c/.h` | enlarge, reduce, bilinear resize, rotate, arbitrary rotation, flip, crop |
 | `src/intensity.c/.h` | point operations, statistics, histograms, equalization, Otsu, adaptive |
 | `src/filter.c/.h` | mean, Gaussian, median, erosion/dilation, unsharp mask |
+| `src/lab.c/.h` | filter comparison, Canny and LBP previews, CSV, photographic study and speed tests |
+| `src/lab_window.c/.h` | Windows controls, zoom, pixel inspection and comparison display |
 | `src/edge.c/.h` | Sobel, Prewitt, complete Canny pipeline |
 | `src/lbp.c/.h` | basic, rotation-invariant and uniform LBP, histograms, distances |
 | `src/noise.c/.h` | reproducible PRNG, salt-and-pepper and Gaussian noise |
@@ -190,14 +228,14 @@ User interaction, core processing and file handling live in separate modules:
 | `src/samples.c/.h` | deterministic sample-image generator |
 | `src/viewer.c/.h` | all screen output of results: ASCII preview, histogram chart, history listing, operation list, Win32 side-by-side image window, image drawing shared with the GUI |
 | `src/memcheck.c/.h` | leak / heap-corruption report for `build.bat memcheck` builds |
-| `tests/test_main.c` | 109 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
+| `tests/test_main.c` | 127 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
 | `tools/gui_check.ps1` | drives the graphical interface automatically (see §5) |
 
 ---
 
 ## 5. Testing
 
-`.\build.bat test` (or `make test`) runs **109 tests**: normal, boundary and invalid-input
+`.\build.bat test` (or `make test`) runs **127 tests**: normal, boundary and invalid-input
 cases. They cover every example the specification requires:
 
 | Required test | Test IDs |
@@ -236,6 +274,8 @@ actual result and PASS/FAIL for every test.
 | T84–T87 | optional extensions and run-time checks: hand-calculated bilinear resize, hand-calculated adaptive threshold (incl. the tie case), the run-time size check for every operation, batch processing of two images and a missing one through the real program |
 | T106–T107 | `reduce D reject`: hand example (same result as discard when divisible), non-divisible width or height rejected, parsing and canonical form, a failed reject leaves image, pipeline and undo stack unchanged |
 | T108–T109 | the GUI's operation form: every operation gets one box per parameter and its example values apply; the boxes give exactly the operation a script line gives (empty optional boxes, a gap, a missing parameter, a non-number) |
+| T110–T114 | history precision, mixed ranges, seed validation, percentages and tiny sigma |
+| T115–T127 | median algorithms, CSV and comparison, pipeline changes and rollback, stage previews |
 
 ### Mutation testing (how good are the tests?)
 
@@ -404,5 +444,11 @@ Group: **Orhan Aktürk** (240201009) and **Havana Sinem Mülayim** (230201023).
 | Contribution table and AI-use statement | `CS3005_Project1_Contributions_and_AI_Use.pdf` (from `docs/CONTRIBUTIONS.md`, `docs/AI_USE_STATEMENT.md`) |
 | Demonstration video | submitted separately (video link) |
 
-`python tools/make_submission.py` prints the three PDFs with Microsoft Edge and builds the
+To regenerate the documents from a repository checkout, run `python tools/make_submission.py`
+with Microsoft Edge or Chrome installed. This refreshes the report PDF and the
 submission folder `submission/CS3005_Project1_240201009_230201023/`.
+
+After committing the reviewed report and sources, run `python tools/make_submission.py --final`.
+This keeps the exact report PDF from Git and writes a separate verified `_Final.zip` under
+`submission/`. The revision and history are in `docs/COMMIT_HISTORY.txt` inside the ZIP.
+The C build and tests run directly from the extracted folder without Git or Python.

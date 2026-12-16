@@ -9,7 +9,7 @@ the other explains or repairs it, then swap.
 Useful while practising:
 
 ```powershell
-.\build.bat test        # build both programs and run all 109 tests
+.\build.bat test        # build both programs and run all 127 tests
 .\imgproc.exe           # interactive menu
 .\imgproc.exe --gui data\scene.pgm   # graphical interface (Windows)
 git diff                # what you changed
@@ -276,7 +276,7 @@ Reflection: index −1 becomes 1, index w becomes w−2 (the border pixel is not
   (what would `build.bat memcheck` *not* show if you forgot)?
 
 ### C10. GUI: add a "Flip h" button to the toolbar
-* Add an ID and a 7th button (`GUI_BUTTONS`, `BUTTON_TEXT`, `BUTTON_ID`, the width in
+* Add an ID and an 8th button (`GUI_BUTTONS`, `BUTTON_TEXT`, `BUTTON_ID`, the width in
   `gui_layout`); in `gui_command` build the operation with `op_parse_line("flip h", …)` and apply
   it like `gui_apply` does.
 * Done when: the button works, the pipeline shows `horizontal flip [flip h]`, and Undo reverts it.

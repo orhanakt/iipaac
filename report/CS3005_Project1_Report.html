@@ -6,12 +6,12 @@
 <style>
   @page {
     size: A4;
-    margin: 22mm 20mm 20mm 20mm;
+    margin: 19mm 19mm 18mm 19mm;
     @bottom-center { content: counter(page); font: 10pt "Times New Roman", serif; color: #000; }
   }
   @page :first { @bottom-center { content: none; } }
   html { font-size: 11pt; }
-  body { font-family: "Times New Roman", Times, serif; line-height: 1.35; color: #000; margin: 0; }
+  body { font-family: "Times New Roman", Times, serif; line-height: 1.31; color: #000; margin: 0; }
   h2 { font-size: 13.5pt; font-weight: bold; margin: 16pt 0 6pt; break-after: avoid; }
   h3 { font-size: 11.5pt; font-weight: bold; margin: 10pt 0 4pt; break-after: avoid; }
   p { margin: 0 0 6pt; text-align: justify; }
@@ -24,6 +24,7 @@
   tr { break-inside: avoid; }
   th, td { border: 0.5pt solid #000; padding: 2pt 4pt; vertical-align: top; text-align: left; }
   th { font-weight: bold; background: #e6e6e6; }
+  td code { overflow-wrap: anywhere; }
   td.n, th.n { text-align: right; white-space: nowrap; }
   tr.sub td { font-style: italic; }
   .best { font-weight: bold; }
@@ -76,7 +77,7 @@
   (ASCII P2 and binary P5), applies sequences of geometric, intensity, filtering, edge-detection and texture
   operations with multi-level undo/redo, analyses images with statistics, histograms and quality metrics, and saves the
   results. A replayable operation history, script and batch modes and an optional Windows graphical interface share one
-  operation table. Correctness is checked by 109 automated tests (all passing), a memory check of every program mode
+  operation table. Correctness is checked by 127 automated tests (all passing), a memory check of 11 scenarios
   (0 leaked blocks) and mutation testing (39 of 39 inserted bugs detected). In the required experiment, mean and median filters
   were compared on three images at 5%, 10% and 20% salt-and-pepper noise with 10 noise seeds each. The median filter
   removed impulse noise far better than the mean filter, and the 3&times;3 median kept detail better than the 5&times;5
@@ -104,6 +105,7 @@
   <li style="list-style:none">Appendix A &ndash; Reproducing the results</li>
   <li style="list-style:none">Appendix B &ndash; Per-image experiment results</li>
   <li style="list-style:none">Appendix C &ndash; Submission contents</li>
+  <li style="list-style:none">Appendix D &ndash; Analysis lab</li>
 </ol>
 
 <!-- ============================== 1 ============================== -->
@@ -352,7 +354,7 @@ The exported history is itself such a script: the pipeline as commands and the f
 reports the line number and stops the script.</p>
 <p><strong>Graphical interface (optional).</strong> On Windows, <code>imgproc --gui</code> opens a Win32 window (Figure 2). It contains <em>no image
 processing</em>. Its parameter boxes are converted to the same token list that a script line produces and parsed by the same parser, and its
-buttons call the same session functions as the menu. The specification says a GUI does not replace any required functionality, so all features remain available in the console.</p>
+buttons call the same session functions as the menu. The specification says the console must provide every required function. Extra interactive comparisons are in Appendix D.</p>
 <figure>
 <img src="../docs/images/gui_main_window.png" style="width:92%">
 <figcaption>Figure 2. Optional graphical interface: original and current image side by side, histogram (bars: current, line: original),
@@ -366,11 +368,11 @@ replayable pipeline, session log and statistics in the status bar. Screenshot ta
 <code>build.bat test</code> (or <code>make test</code>) builds and runs all tests. It also writes <code>docs/TEST_RESULTS.md</code>, which
 lists the input, expected result, actual result and pass/fail status of every test. Every expected value was fixed in advance, and
 many come from hand calculation (filters, LBP, equalization, bilinear resize, adaptive threshold, SSIM, statistics).
-<strong>All 109 tests pass</strong>; the specification asks for at least 15. Table&nbsp;3 shows the distribution of the tests, and
+<strong>All 127 tests pass</strong>; the specification asks for at least 15. Table&nbsp;3 shows the distribution of the tests, and
 Table&nbsp;4 lists the tests that cover each example required by the specification.</p>
 <div class="two">
 <div>
-<div class="tcap">Table 3. Tests by category (109, all PASS)</div>
+<div class="tcap">Table 3. Tests by category (127, all PASS)</div>
 <table>
 <thead><tr><th>Category</th><th class="n">Tests</th><th>Category</th><th class="n">Tests</th></tr></thead>
 <tbody>
@@ -381,6 +383,7 @@ Table&nbsp;4 lists the tests that cover each example required by the specificati
 <tr><td>session (undo/redo/reset)</td><td class="n">8</td><td>noise</td><td class="n">3</td></tr>
 <tr><td>filter</td><td class="n">8</td><td>metrics, statistics</td><td class="n">2 + 2</td></tr>
 <tr><td>LBP</td><td class="n">7</td><td>GUI form, history</td><td class="n">2 + 1</td></tr>
+<tr><td>Regression</td><td class="n">5</td><td>Analysis lab</td><td class="n">13</td></tr>
 </tbody>
 </table>
 <p class="small">The suite contains normal cases (correct results), boundary cases (1&times;1 and 2&times;2 images, constant images, crop exactly at the border, maxval&nbsp;15, ties in LBP and adaptive
@@ -462,37 +465,37 @@ noisy image, so comparisons between filters are paired: the noise is identical a
 (Intel Core i7-14700F, Windows 11, MSVC <code>/O2</code>). The run produced 630 measurement rows and 1,620 individual timings, all kept in
 <code>results/</code>. For each hypothesis we computed the paired differences, their mean and sample standard deviation, and the 95% confidence interval
 mean&nbsp;&plusmn;&nbsp;t<sub>0.975,n&minus;1</sub>&middot;sd/&radic;n. A hypothesis counts as <em>supported</em> only when the whole interval lies on the predicted side of zero.
-We re-ran the experiment on 11 December 2026 with the final program. All 630 quality values, all hypothesis results and all output images
+We re-ran the experiment on 16 December 2026 with the updated program. All 630 quality rows, all hypothesis results and all 75 PGM files
 were identical to the stored results.</p>
 
 <h3>7.2 Results</h3>
 <p>Table&nbsp;5 gives the averages over all three images (n&nbsp;=&nbsp;30 per cell, 3 images &times; 10 seeds). Figure&nbsp;3 shows PSNR
 per image, and Appendix&nbsp;B gives the per-image tables.</p>
 <div class="tcap">Table 5. Results over all images (mean &plusmn; sample standard deviation, n = 30 per cell). Bold: best PSNR per density.</div>
-<table>
-<thead><tr><th>Density</th><th>Filter</th><th>Size</th><th class="n">PSNR (dB)</th><th class="n">SSIM</th><th class="n">Edge-region MSE</th><th class="n">Time (ms)</th></tr></thead>
+<table style="font-size:8pt">
+<thead><tr><th>Density</th><th>Filter</th><th>Size</th><th class="n">MSE</th><th class="n">PSNR (dB)</th><th class="n">SSIM</th><th class="n">Edge-region MSE</th><th class="n">Time (ms)</th></tr></thead>
 <tbody>
-<tr class="sub"><td>5%</td><td><em>noisy input</em></td><td>&ndash;</td><td class="n">18.29 &plusmn; 0.64</td><td class="n">0.447 &plusmn; 0.253</td><td class="n">1060 &plusmn; 194</td><td class="n">&ndash;</td></tr>
-<tr><td></td><td>mean</td><td>3&times;3</td><td class="n">22.46 &plusmn; 4.35</td><td class="n">0.495 &plusmn; 0.037</td><td class="n">2057 &plusmn; 1067</td><td class="n">0.59 &plusmn; 0.21</td></tr>
-<tr><td></td><td>mean</td><td>5&times;5</td><td class="n">22.65 &plusmn; 7.15</td><td class="n">0.489 &plusmn; 0.284</td><td class="n">3192 &plusmn; 1769</td><td class="n">0.79 &plusmn; 0.28</td></tr>
-<tr><td></td><td>median</td><td>3&times;3</td><td class="n best">36.78 &plusmn; 17.26</td><td class="n">0.848 &plusmn; 0.211</td><td class="n">508 &plusmn; 90</td><td class="n">2.58 &plusmn; 1.27</td></tr>
-<tr><td></td><td>median</td><td>5&times;5</td><td class="n">33.05 &plusmn; 20.18</td><td class="n">0.742 &plusmn; 0.332</td><td class="n">2565 &plusmn; 1289</td><td class="n">9.70 &plusmn; 4.34</td></tr>
-<tr><td></td><td>Gaussian (ext.)</td><td>3&times;3</td><td class="n">22.85 &plusmn; 3.71</td><td class="n">0.527 &plusmn; 0.047</td><td class="n">1544 &plusmn; 736</td><td class="n">0.69 &plusmn; 0.22</td></tr>
-<tr><td></td><td>Gaussian (ext.)</td><td>5&times;5</td><td class="n">23.06 &plusmn; 4.85</td><td class="n">0.527 &plusmn; 0.079</td><td class="n">1847 &plusmn; 876</td><td class="n">0.93 &plusmn; 0.34</td></tr>
-<tr class="sub"><td>10%</td><td><em>noisy input</em></td><td>&ndash;</td><td class="n">15.29 &plusmn; 0.63</td><td class="n">0.312 &plusmn; 0.234</td><td class="n">2076 &plusmn; 308</td><td class="n">&ndash;</td></tr>
-<tr><td></td><td>mean</td><td>3&times;3</td><td class="n">20.80 &plusmn; 3.27</td><td class="n">0.379 &plusmn; 0.046</td><td class="n">2261 &plusmn; 1148</td><td class="n">0.59 &plusmn; 0.19</td></tr>
-<tr><td></td><td>mean</td><td>5&times;5</td><td class="n">21.35 &plusmn; 5.78</td><td class="n">0.402 &plusmn; 0.224</td><td class="n">3288 &plusmn; 1822</td><td class="n">0.80 &plusmn; 0.31</td></tr>
-<tr><td></td><td>median</td><td>3&times;3</td><td class="n">30.68 &plusmn; 11.41</td><td class="n">0.832 &plusmn; 0.225</td><td class="n">847 &plusmn; 96</td><td class="n">2.86 &plusmn; 1.29</td></tr>
-<tr><td></td><td>median</td><td>5&times;5</td><td class="n best">31.89 &plusmn; 19.37</td><td class="n">0.719 &plusmn; 0.358</td><td class="n">2891 &plusmn; 1359</td><td class="n">10.95 &plusmn; 4.18</td></tr>
-<tr><td></td><td>Gaussian (ext.)</td><td>3&times;3</td><td class="n">21.01 &plusmn; 2.74</td><td class="n">0.407 &plusmn; 0.097</td><td class="n">1772 &plusmn; 821</td><td class="n">0.68 &plusmn; 0.24</td></tr>
-<tr><td></td><td>Gaussian (ext.)</td><td>5&times;5</td><td class="n">21.43 &plusmn; 3.73</td><td class="n">0.414 &plusmn; 0.033</td><td class="n">2029 &plusmn; 957</td><td class="n">0.92 &plusmn; 0.32</td></tr>
-<tr class="sub"><td>20%</td><td><em>noisy input</em></td><td>&ndash;</td><td class="n">12.29 &plusmn; 0.64</td><td class="n">0.210 &plusmn; 0.166</td><td class="n">4174 &plusmn; 645</td><td class="n">&ndash;</td></tr>
-<tr><td></td><td>mean</td><td>3&times;3</td><td class="n">18.73 &plusmn; 2.40</td><td class="n">0.277 &plusmn; 0.073</td><td class="n">2673 &plusmn; 1321</td><td class="n">0.61 &plusmn; 0.22</td></tr>
-<tr><td></td><td>mean</td><td>5&times;5</td><td class="n">19.73 &plusmn; 4.50</td><td class="n">0.302 &plusmn; 0.156</td><td class="n">3466 &plusmn; 1920</td><td class="n">0.80 &plusmn; 0.28</td></tr>
-<tr><td></td><td>median</td><td>3&times;3</td><td class="n">24.37 &plusmn; 6.36</td><td class="n">0.775 &plusmn; 0.230</td><td class="n">1732 &plusmn; 628</td><td class="n">3.38 &plusmn; 1.21</td></tr>
-<tr><td></td><td>median</td><td>5&times;5</td><td class="n best">29.92 &plusmn; 17.75</td><td class="n">0.694 &plusmn; 0.381</td><td class="n">3554 &plusmn; 1774</td><td class="n">12.48 &plusmn; 3.63</td></tr>
-<tr><td></td><td>Gaussian (ext.)</td><td>3&times;3</td><td class="n">18.74 &plusmn; 2.02</td><td class="n">0.301 &plusmn; 0.114</td><td class="n">2245 &plusmn; 1017</td><td class="n">0.70 &plusmn; 0.26</td></tr>
-<tr><td></td><td>Gaussian (ext.)</td><td>5&times;5</td><td class="n">19.37 &plusmn; 2.79</td><td class="n">0.305 &plusmn; 0.047</td><td class="n">2401 &plusmn; 1137</td><td class="n">0.96 &plusmn; 0.40</td></tr>
+<tr class="sub"><td>5%</td><td><em>noisy input</em></td><td>&ndash;</td><td class="n">973.5 &plusmn; 148.7</td><td class="n">18.29 &plusmn; 0.64</td><td class="n">0.447 &plusmn; 0.253</td><td class="n">1060 &plusmn; 194</td><td class="n">&ndash;</td></tr>
+<tr><td></td><td>mean</td><td>3&times;3</td><td class="n">541.8 &plusmn; 384.8</td><td class="n">22.46 &plusmn; 4.35</td><td class="n">0.495 &plusmn; 0.037</td><td class="n">2057 &plusmn; 1067</td><td class="n">0.59 &plusmn; 0.21</td></tr>
+<tr><td></td><td>mean</td><td>5&times;5</td><td class="n">781.4 &plusmn; 619.1</td><td class="n">22.65 &plusmn; 7.15</td><td class="n">0.489 &plusmn; 0.284</td><td class="n">3192 &plusmn; 1769</td><td class="n">0.79 &plusmn; 0.28</td></tr>
+<tr><td></td><td>median</td><td>3&times;3</td><td class="n">244.0 &plusmn; 314.0</td><td class="n best">36.78 &plusmn; 17.26</td><td class="n">0.848 &plusmn; 0.211</td><td class="n">508 &plusmn; 90</td><td class="n">2.58 &plusmn; 1.27</td></tr>
+<tr><td></td><td>median</td><td>5&times;5</td><td class="n">614.4 &plusmn; 581.2</td><td class="n">33.05 &plusmn; 20.18</td><td class="n">0.742 &plusmn; 0.332</td><td class="n">2565 &plusmn; 1289</td><td class="n">9.70 &plusmn; 4.34</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>3&times;3</td><td class="n">453.1 &plusmn; 299.7</td><td class="n">22.85 &plusmn; 3.71</td><td class="n">0.527 &plusmn; 0.047</td><td class="n">1544 &plusmn; 736</td><td class="n">0.69 &plusmn; 0.22</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>5&times;5</td><td class="n">512.5 &plusmn; 396.5</td><td class="n">23.06 &plusmn; 4.85</td><td class="n">0.527 &plusmn; 0.079</td><td class="n">1847 &plusmn; 876</td><td class="n">0.93 &plusmn; 0.34</td></tr>
+<tr class="sub"><td>10%</td><td><em>noisy input</em></td><td>&ndash;</td><td class="n">1943.0 &plusmn; 291.5</td><td class="n">15.29 &plusmn; 0.63</td><td class="n">0.312 &plusmn; 0.234</td><td class="n">2076 &plusmn; 308</td><td class="n">&ndash;</td></tr>
+<tr><td></td><td>mean</td><td>3&times;3</td><td class="n">680.7 &plusmn; 394.4</td><td class="n">20.80 &plusmn; 3.27</td><td class="n">0.379 &plusmn; 0.046</td><td class="n">2261 &plusmn; 1148</td><td class="n">0.59 &plusmn; 0.19</td></tr>
+<tr><td></td><td>mean</td><td>5&times;5</td><td class="n">847.9 &plusmn; 621.4</td><td class="n">21.35 &plusmn; 5.78</td><td class="n">0.402 &plusmn; 0.224</td><td class="n">3288 &plusmn; 1822</td><td class="n">0.80 &plusmn; 0.31</td></tr>
+<tr><td></td><td>median</td><td>3&times;3</td><td class="n">318.0 &plusmn; 376.3</td><td class="n">30.68 &plusmn; 11.41</td><td class="n">0.832 &plusmn; 0.225</td><td class="n">847 &plusmn; 96</td><td class="n">2.86 &plusmn; 1.29</td></tr>
+<tr><td></td><td>median</td><td>5&times;5</td><td class="n">714.7 &plusmn; 688.6</td><td class="n best">31.89 &plusmn; 19.37</td><td class="n">0.719 &plusmn; 0.358</td><td class="n">2891 &plusmn; 1359</td><td class="n">10.95 &plusmn; 4.18</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>3&times;3</td><td class="n">609.3 &plusmn; 313.0</td><td class="n">21.01 &plusmn; 2.74</td><td class="n">0.407 &plusmn; 0.097</td><td class="n">1772 &plusmn; 821</td><td class="n">0.68 &plusmn; 0.24</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>5&times;5</td><td class="n">627.3 &plusmn; 404.3</td><td class="n">21.43 &plusmn; 3.73</td><td class="n">0.414 &plusmn; 0.033</td><td class="n">2029 &plusmn; 957</td><td class="n">0.92 &plusmn; 0.32</td></tr>
+<tr class="sub"><td>20%</td><td><em>noisy input</em></td><td>&ndash;</td><td class="n">3883.5 &plusmn; 593.7</td><td class="n">12.29 &plusmn; 0.64</td><td class="n">0.210 &plusmn; 0.166</td><td class="n">4174 &plusmn; 645</td><td class="n">&ndash;</td></tr>
+<tr><td></td><td>mean</td><td>3&times;3</td><td class="n">988.4 &plusmn; 428.5</td><td class="n">18.73 &plusmn; 2.40</td><td class="n">0.277 &plusmn; 0.073</td><td class="n">2673 &plusmn; 1321</td><td class="n">0.61 &plusmn; 0.22</td></tr>
+<tr><td></td><td>mean</td><td>5&times;5</td><td class="n">1010.0 &plusmn; 634.3</td><td class="n">19.73 &plusmn; 4.50</td><td class="n">0.302 &plusmn; 0.156</td><td class="n">3466 &plusmn; 1920</td><td class="n">0.80 &plusmn; 0.28</td></tr>
+<tr><td></td><td>median</td><td>3&times;3</td><td class="n">505.5 &plusmn; 481.7</td><td class="n">24.37 &plusmn; 6.36</td><td class="n">0.775 &plusmn; 0.230</td><td class="n">1732 &plusmn; 628</td><td class="n">3.38 &plusmn; 1.21</td></tr>
+<tr><td></td><td>median</td><td>5&times;5</td><td class="n">843.7 &plusmn; 786.5</td><td class="n best">29.92 &plusmn; 17.75</td><td class="n">0.694 &plusmn; 0.381</td><td class="n">3554 &plusmn; 1774</td><td class="n">12.48 &plusmn; 3.63</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>3&times;3</td><td class="n">951.4 &plusmn; 359.5</td><td class="n">18.74 &plusmn; 2.02</td><td class="n">0.301 &plusmn; 0.114</td><td class="n">2245 &plusmn; 1017</td><td class="n">0.70 &plusmn; 0.26</td></tr>
+<tr><td></td><td>Gaussian (ext.)</td><td>5&times;5</td><td class="n">887.8 &plusmn; 432.1</td><td class="n">19.37 &plusmn; 2.79</td><td class="n">0.305 &plusmn; 0.047</td><td class="n">2401 &plusmn; 1137</td><td class="n">0.96 &plusmn; 0.40</td></tr>
 </tbody>
 </table>
 <p class="small">Edge-region MSE is averaged over the <code>edges</code> and <code>texture</code> images (the <code>smooth</code> image has no edge pixels).
@@ -617,52 +620,52 @@ threshold that found it at &sigma;&nbsp;=&nbsp;1.4. For this scene, &sigma;&nbsp
 <h2>9. Limitations and future work</h2>
 <ul>
 <li><strong>Formats.</strong> 16-bit PGM (<code>maxval</code>&nbsp;&gt;&nbsp;255) and colour images are rejected with a clear message rather than supported.</li>
-<li><strong>Median speed.</strong> The median uses insertion sort, so its cost per pixel grows quickly with k. Large windows (11&times;11 and up) on large images
-are slow. A histogram-based running median (Huang's algorithm) would make the cost almost independent of k.</li>
+<li><strong>Median speed.</strong> The sorting median slows down as k increases. Appendix D compares it with a sliding histogram that updates two columns per step.</li>
 <li><strong>Experimental design.</strong> The pooled hypothesis tests treat the 30 paired differences (3 images &times; 10 seeds) as one sample, but the
 three images behave very differently. Their sd values are dominated by between-image variation, and a pooled verdict can hide an image on which the
-hypothesis fails (Section&nbsp;7.4). A better design would use more images of each kind and test hypotheses per image class. The test images
-are synthetic and only 256&times;256. The time measurements come from one machine.</li>
+hypothesis fails (Section&nbsp;7.4). A better design would use more images of each kind and test hypotheses per image class. The main experiment uses synthetic images of 256&times;256. Appendix D tests three photographs. The time measurements come from one machine.</li>
 <li><strong>Metrics.</strong> PSNR rewards the smooth image very strongly (values near 60&nbsp;dB) and dominates averages over images. SSIM and the
 edge-region MSE give a more balanced picture and should be reported next to PSNR.</li>
 <li><strong>Platform.</strong> The graphical viewer and the graphical interface exist only on Windows (Win32 API). On Linux and macOS the console menu
-and the ASCII preview are used. In scripts, <code>#</code> starts a comment, so file names containing <code>#</code> cannot be used there.</li>
-<li><strong>Future work.</strong> Adaptive (switching) median filters that only replace detected impulses, which should combine the noise removal of
-5&times;5 with the detail preservation of 3&times;3. Further possibilities are Gaussian-noise experiments, multi-scale LBP, and a portable GUI.</li>
+and the ASCII preview are used. Quote file names containing <code>#</code> in scripts.</li>
+<li><strong>Future work.</strong> Possible extensions include Gaussian-noise experiments, multi-scale LBP, and a portable GUI.</li>
 </ul>
 
 <!-- ============================== 10 ============================== -->
 <h2>10. Individual contributions</h2>
-<p>We divided the main responsibility by module, following the division suggested in the specification. Each module was reviewed by the
-other student, and we did integration, testing, the experiment, the report and the demonstration together. Both of us worked with the whole
-program, and <code>docs/DESIGN.md</code> and <code>docs/LIVE_TASK_PRACTICE.md</code> were written so that either of us can explain or change any part of it.
-Development was recorded in the Git repository (https://github.com/orhanakt/iipaac). The same table is provided as <code>docs/CONTRIBUTIONS.md</code>
-and in <code>CS3005_Project1_Contributions_and_AI_Use.pdf</code>.</p>
+<p>Table 8 records the team's division of work. The repository uses the account <code>orhanakt</code> for commits.
+The IDs locate the code and tests. The full history is in <code>docs/COMMIT_HISTORY.txt</code> and
+the detailed evidence is in <code>docs/CONTRIBUTIONS.md</code>.</p>
 <div class="tcap">Table 8. Contribution table (A = Orhan Akt&uuml;rk, 240201009; B = Havana Sinem M&uuml;layim, 230201023)</div>
 <table>
-<thead><tr><th style="width:31%">Task or module</th><th style="width:9%">Main</th><th style="width:9%">Reviewer</th><th>Evidence (source files, tests, results)</th></tr></thead>
+<thead><tr><th style="width:28%">Task or module</th><th style="width:7%">Main</th><th style="width:8%">Reviewer</th><th style="width:15%">Commits</th><th>Evidence (source files, tests, results)</th></tr></thead>
 <tbody>
-<tr><td>Image structure, PGM P2/P5 loading and saving, BMP/CSV export</td><td>A</td><td>B</td><td><code>image.c</code>, <code>image_io.c</code>; T01&ndash;T20, T72&ndash;T73, T88&ndash;T89, T93, T102</td></tr>
-<tr><td>Geometric transformations</td><td>A</td><td>B</td><td><code>transform.c</code>; T21&ndash;T31, T78, T84, T105&ndash;T107</td></tr>
-<tr><td>Intensity operations, histogram, statistics</td><td>A</td><td>B</td><td><code>intensity.c</code>; T32&ndash;T39, T81&ndash;T82, T85, T96&ndash;T97, T104</td></tr>
-<tr><td>Session, undo/redo, history export</td><td>A</td><td>B</td><td><code>session.c</code>, <code>history.c</code>; T65&ndash;T71, T80, T92</td></tr>
-<tr><td>Console menu and validated input</td><td>A</td><td>B</td><td><code>ui.c</code>, <code>input.c</code>; T75&ndash;T77, T83, T90&ndash;T91</td></tr>
-<tr><td>Optional graphical interface and viewer</td><td>A</td><td>B</td><td><code>gui.c</code>, <code>viewer.c</code>, <code>tools/gui_check.ps1</code>, <code>tools/viewer_check.ps1</code>; T108&ndash;T109</td></tr>
-<tr><td>Spatial filters</td><td>B</td><td>A</td><td><code>filter.c</code>; T40&ndash;T47, T98&ndash;T99</td></tr>
-<tr><td>Edge detection (Sobel, Prewitt, Canny)</td><td>B</td><td>A</td><td><code>edge.c</code>; T48&ndash;T53; <code>results/canny/</code></td></tr>
-<tr><td>LBP and texture comparison</td><td>B</td><td>A</td><td><code>lbp.c</code>; T54&ndash;T59, T79, T103</td></tr>
-<tr><td>Noise generation and quality metrics</td><td>B</td><td>A</td><td><code>noise.c</code>, <code>metrics.c</code>; T60&ndash;T64, T100&ndash;T101</td></tr>
-<tr><td>Experiment design, statistics and charts</td><td>B</td><td>A</td><td><code>experiment.c</code>, <code>stats.c</code>, <code>tools/plot_results.py</code>; T94&ndash;T95; <code>results/</code></td></tr>
-<tr><td>Operation table, scripts, batch processing, sample images</td><td>A + B</td><td>A + B</td><td><code>ops.c</code>, <code>script.c</code>, <code>samples.c</code>; T70, T74, T86&ndash;T87</td></tr>
-<tr><td>Test runner, memory check, mutation testing, CI</td><td>A + B</td><td>A + B</td><td><code>tests/test_main.c</code>, <code>src/memcheck.c</code>, <code>tools/mutation_test.py</code>, <code>.github/workflows/ci.yml</code></td></tr>
-<tr><td>Report, README, design document, demonstration</td><td>A + B</td><td>A + B</td><td><code>report/</code>, <code>README.md</code>, <code>docs/</code></td></tr>
+<tr><td>Image structure, PGM P2/P5 loading and saving, BMP/CSV export</td><td>A</td><td>B</td><td><code>ffae0d3</code>, <code>16ee9f8</code></td><td><code>image.c</code>, <code>image_io.c</code>; T01&ndash;T20, T72&ndash;T73, T88&ndash;T89, T93, T102</td></tr>
+<tr><td>Geometric transformations</td><td>A</td><td>B</td><td><code>ffae0d3</code>, <code>6a17890</code></td><td><code>transform.c</code>; T21&ndash;T31, T78, T84, T105&ndash;T107</td></tr>
+<tr><td>Intensity operations, histogram, statistics</td><td>A</td><td>B</td><td><code>ffae0d3</code>, <code>82995e4</code></td><td><code>intensity.c</code>; T32&ndash;T39, T81&ndash;T82, T85, T96&ndash;T97, T104</td></tr>
+<tr><td>Session, undo/redo, history export</td><td>A</td><td>B</td><td><code>ffae0d3</code>, <code>700f8cc</code>, <code>16ee9f8</code></td><td><code>session.c</code>, <code>history.c</code>; T65&ndash;T71, T80, T92</td></tr>
+<tr><td>Console menu and validated input</td><td>A</td><td>B</td><td><code>ffae0d3</code>, <code>82995e4</code>, <code>16ee9f8</code></td><td><code>ui.c</code>, <code>input.c</code>; T75&ndash;T77, T83, T90&ndash;T91</td></tr>
+<tr><td>Optional graphical interface and viewer</td><td>A</td><td>B</td><td><code>700f8cc</code>, <code>6a17890</code></td><td><code>gui.c</code>, <code>viewer.c</code>, <code>tools/gui_check.ps1</code>, <code>tools/viewer_check.ps1</code>; T108&ndash;T109</td></tr>
+<tr><td>Spatial filters</td><td>B</td><td>A</td><td><code>ffae0d3</code></td><td><code>filter.c</code>; T40&ndash;T47, T98&ndash;T99</td></tr>
+<tr><td>Edge detection (Sobel, Prewitt, Canny)</td><td>B</td><td>A</td><td><code>ffae0d3</code></td><td><code>edge.c</code>; T48&ndash;T53; <code>results/canny/</code></td></tr>
+<tr><td>LBP and texture comparison</td><td>B</td><td>A</td><td><code>ffae0d3</code></td><td><code>lbp.c</code>; T54&ndash;T59, T79, T103</td></tr>
+<tr><td>Noise generation and quality metrics</td><td>B</td><td>A</td><td><code>ffae0d3</code></td><td><code>noise.c</code>, <code>metrics.c</code>; T60&ndash;T64, T100&ndash;T101</td></tr>
+<tr><td>Experiment design, statistics and charts</td><td>B</td><td>A</td><td><code>ffae0d3</code>, <code>e97988d</code>, <code>16ee9f8</code></td><td><code>experiment.c</code>, <code>stats.c</code>, <code>tools/plot_results.py</code>; T94&ndash;T95; <code>results/</code></td></tr>
+<tr><td>Operation table, scripts, batch processing, sample images</td><td>A + B</td><td>A + B</td><td><code>ffae0d3</code>, <code>82995e4</code>, <code>6a17890</code></td><td><code>ops.c</code>, <code>script.c</code>, <code>samples.c</code>; T70, T74, T86&ndash;T87</td></tr>
+<tr><td>Test runner, memory check, mutation testing, CI</td><td>A + B</td><td>A + B</td><td><code>fb7184b</code>, <code>8c79611</code>, <code>700f8cc</code></td><td><code>tests/test_main.c</code>, <code>src/memcheck.c</code>, <code>tools/mutation_test.py</code>, <code>.github/workflows/ci.yml</code></td></tr>
+<tr><td>Report, README, design document, demonstration plan</td><td>A + B</td><td>A + B</td><td><code>8c79611</code>, <code>efbac37</code></td><td><code>report/</code>, <code>README.md</code>, <code>docs/</code></td></tr>
 </tbody>
 </table>
+
+<p class="small"><b>Additional work with Codex.</b> Mixed gray ranges and experiment error handling
+(<code>2f1e8d0</code>, T111), median variants (<code>e99cf8d</code>, T114&ndash;T118), pipeline editing and
+the analysis lab (<code>9c202fb</code>, T110, T112&ndash;T113, T119&ndash;T127) are covered by the tests
+in <code>e64e480</code>. T122 also checks the length limit for disabled steps (<code>f097952</code>). The photo study (<code>66ffa29</code>) includes 900 filter outputs and 27 timing pairs.</p>
 
 <!-- ============================== 11 ============================== -->
 <h2>11. AI-use statement</h2>
 <div class="ai">
-<p><strong>Tools used.</strong> Claude Code (Anthropic).</p>
+<p><strong>Tools used.</strong> Claude Code (Anthropic) and Codex (OpenAI). Codex implemented the lab, median variants, pipeline edits and fixes, ran checks and updated the documentation. Tests T110&ndash;T127 and the Win32 checks cover these changes.</p>
 <p><strong>Main purposes.</strong> Generating and debugging code, designing test cases, explaining algorithms (Canny hysteresis, LBP,
 SSIM, paired confidence intervals), building the verification scripts (memory check, mutation testing, GUI check, CI), and drafting and
 editing the documentation and this report.</p>
@@ -675,13 +678,13 @@ equalization (T81), bilinear resize (T84), adaptive threshold (T85), statistics 
 <li>Reviewing the code, we found and fixed defects: P2 files with extra pixel values were accepted (T89), output folders with missing parents
 could not be created on Linux (T88), files were overwritten without asking (T90), and the command prompt could discard unsaved work (T83).</li>
 <li>All results in this report come from running the program. Before submission we re-ran the experiment, which reproduced every stored
-value exactly, and checked the images and charts visually.</li>
+quality value exactly (timings vary), and checked the images and charts visually.</li>
 </ul>
 </div>
-<p class="small">The same statement is provided as <code>docs/AI_USE_STATEMENT.md</code> and in <code>CS3005_Project1_Contributions_and_AI_Use.pdf</code>.</p>
+<p class="small" style="text-align:left">The AI-use statement is also in <code>docs/AI_USE_STATEMENT.md</code> and in <code>CS3005_Project1_Contributions_and_AI_Use.pdf</code>.</p>
 
 <!-- ============================== 12 ============================== -->
-<h2>12. Conclusion</h2>
+<h2 class="pagebreak">12. Conclusion</h2>
 <p><code>imgproc</code> meets all required functionality of Project&nbsp;1 and implements every optional extension listed in the specification
 (binary PGM, bilinear interpolation, adaptive thresholding, batch processing, a graphical viewer, rotation-invariant LBP) plus an optional GUI.
 Its layered structure, with one operation table shared by all interfaces, keeps the history replayable and makes each operation testable on its own.
@@ -707,7 +710,7 @@ check per-image results before drawing conclusions.</p>
 <div class="pagebreak"></div>
 <h2 style="margin-top:0">Appendix A &ndash; Reproducing the results</h2>
 <p>Windows with the Visual Studio C++ build tools (<code>build.bat</code> finds <code>cl.exe</code> automatically):</p>
-<pre>.\build.bat test                   # build (/W4 /WX) and run all 109 tests
+<pre>.\build.bat test                   # build (/W4 /WX) and run all 127 tests
 .\imgproc.exe --experiment results # experiment + Canny study (about 6 s)
 python tools\plot_results.py       # charts in results\plots (matplotlib)
 .\build.bat memcheck               # memory check -&gt; docs\MEMORY_CHECK.md
@@ -758,17 +761,72 @@ time) are in <code>results/experiment_summary.md</code>, and the raw rows are in
 <table>
 <thead><tr><th style="width:5%">#</th><th style="width:33%">Required deliverable</th><th>Location in the submission folder</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>All C source and header files</td><td><code>src/</code> (23 <code>.c</code>, 22 <code>.h</code>), <code>tests/test_main.c</code>, <code>build.bat</code>, <code>Makefile</code></td></tr>
+<tr><td>1</td><td>All C source and header files</td><td><code>src/</code> (25 <code>.c</code>, 24 <code>.h</code>), <code>tests/test_main.c</code>, <code>build.bat</code>, <code>Makefile</code></td></tr>
 <tr><td>2</td><td>README</td><td><code>README.md</code> (building, running, dependencies, example commands and menu session)</td></tr>
-<tr><td>3</td><td>Sample input files and test data</td><td><code>data/</code> (8 sample images), <code>tests/data/</code> (23 test files), <code>scripts/</code></td></tr>
-<tr><td>4</td><td>Test document</td><td><code>CS3005_Project1_Test_Document.pdf</code> (input, expected, actual, PASS/FAIL for 109 tests, memory check, mutation testing); also <code>docs/TEST_RESULTS.md</code></td></tr>
+<tr><td>3</td><td>Sample input files and test data</td><td><code>data/</code> (8 generated images and 3 photographs), <code>tests/data/</code> (23 test files), <code>scripts/</code></td></tr>
+<tr><td>4</td><td>Test document</td><td><code>CS3005_Project1_Test_Document.pdf</code> (input, expected, actual, PASS/FAIL for 127 tests, memory check, mutation testing); also <code>docs/TEST_RESULTS.md</code></td></tr>
 <tr><td>5</td><td>Experiment configurations and raw results</td><td><code>results/experiment_config.txt</code>, <code>results/*.csv</code>, <code>results/images/</code>, <code>results/canny/</code>, <code>results/plots/</code></td></tr>
 <tr><td>6</td><td>Technical report</td><td><code>CS3005_Project1_Report.pdf</code> (this document)</td></tr>
 <tr><td>7</td><td>Contribution table and AI-use statement</td><td><code>CS3005_Project1_Contributions_and_AI_Use.pdf</code>; Sections 10&ndash;11</td></tr>
-<tr><td>8</td><td>Demonstration video</td><td>submitted separately (video link)</td></tr>
+<tr><td>8</td><td>Demonstration video</td><td>separate video link required</td></tr>
+<tr><td>&ndash;</td><td>Version-control history</td><td><code>docs/COMMIT_HISTORY.txt</code>; https://github.com/orhanakt/iipaac</td></tr>
 <tr><td>&ndash;</td><td>Design document, tools, CI</td><td><code>docs/DESIGN.md</code>, <code>tools/</code>, <code>.github/workflows/ci.yml</code></td></tr>
 </tbody>
 </table>
 
+<div class="pagebreak"></div>
+<h2>Appendix D &ndash; Analysis lab and additional experiments</h2>
+<p>Open <code>imgproc --gui data/scene.pgm</code> and select Analysis lab. The current image serves as the clean reference
+for this preview. One trial generates one noisy image shared by six filters. Green labels mark the highest PSNR and SSIM
+and the lowest errors and time. The preview leaves the session unchanged until Apply.</p>
+<figure><img src="../docs/images/lab_filters.png" style="width:88%" alt="Filter comparison and quality scores">
+<figcaption>Figure D1. Single 20% trial on the scene. Click an output to select it, then apply or export all scores.</figcaption></figure>
+<h3>Editing and inspection</h3>
+<p>Each pipeline edit first evaluates the proposed sequence on a private copy of the original. A failed step discards that copy.
+On success, the old image and list move to the undo stack together. Applying a filter comparison adds two replay commands
+(noise and filter) in one undo action. In the command prompt, <code>step 2 edit amedian 7</code> replaces step 2.
+A disabled step is exported as a comment. The script retains enough digits to distinguish close Canny thresholds.</p>
+<p>Canny stages shows the five stages of Section 8. In LBP texture, compare the scene with its 90&deg; rotation.
+The L1 distance falls from 0.435204 in basic mode to 0 in rotation-invariant mode. This demonstrates agreement of descriptors.
+The hover panel traces the eight comparisons from the top left. Before / after supports a movable divider and an absolute
+difference heatmap when the sizes match. Mixed ranges use rounded 0&ndash;255 samples.</p>
+<div class="pagebreak"></div>
+<h2>Appendix D (continued) &ndash; Photographic comparisons</h2>
+<p><code>imgproc --photo-study build/photo-replay</code> writes the study plan before running. Three photographs from
+<a href="https://scikit-image.org/docs/stable/api/skimage.data.html">scikit-image</a> show a photographer outdoors, a motion-blurred clock
+and an astronaut. Credits and conversion details are in <code>data/photos/README.md</code>. Each photograph uses ten paired
+seeds at each of 5%, 10%, 20%, 30% and 40% noise. Six filters give 900 observations in <code>results/photos/photos.csv</code>.
+Processing is in C and uses the same border and edge policies as Section 7.</p>
+<h3>Adaptive median</h3>
+<p>The window starts at 3&times;3. If the median lies strictly between the local extremes, keep a centre pixel
+strictly inside that range and replace an extreme centre with the median. Otherwise grow the window by one ring.
+At the maximum size use the median if the window still fails the test.</p>
+<div class="tcap">Table D1. Mean over ten trials per image. M = fixed 5&times;5, A = adaptive up to 7&times;7. PSNR in dB.</div>
+<table><thead><tr><th>Image</th><th>Noise</th><th>Edge MSE M</th><th>Edge MSE A</th><th>MSE M</th><th>MSE A</th><th>dB M</th><th>dB A</th></tr></thead><tbody><tr><td class="n">camera</td><td class="n">20%</td><td class="n">477.43</td><td class="n">149.88</td><td class="n">124.93</td><td class="n">42.41</td><td class="n">27.16</td><td class="n">31.86</td></tr>
+<tr><td class="n">camera</td><td class="n">30%</td><td class="n">569.68</td><td class="n">237.43</td><td class="n">145.57</td><td class="n">60.97</td><td class="n">26.50</td><td class="n">30.28</td></tr>
+<tr><td class="n">camera</td><td class="n">40%</td><td class="n">695.54</td><td class="n">347.46</td><td class="n">189.99</td><td class="n">85.67</td><td class="n">25.34</td><td class="n">28.80</td></tr>
+<tr><td class="n">clock_motion</td><td class="n">20%</td><td class="n">97.55</td><td class="n">41.51</td><td class="n">2.67</td><td class="n">0.96</td><td class="n">43.89</td><td class="n">48.30</td></tr>
+<tr><td class="n">clock_motion</td><td class="n">30%</td><td class="n">171.96</td><td class="n">88.39</td><td class="n">4.89</td><td class="n">1.52</td><td class="n">41.31</td><td class="n">46.32</td></tr>
+<tr><td class="n">clock_motion</td><td class="n">40%</td><td class="n">259.44</td><td class="n">148.18</td><td class="n">21.56</td><td class="n">2.90</td><td class="n">34.85</td><td class="n">43.62</td></tr>
+<tr><td class="n">astronaut</td><td class="n">20%</td><td class="n">477.11</td><td class="n">138.07</td><td class="n">129.69</td><td class="n">37.33</td><td class="n">27.00</td><td class="n">32.41</td></tr>
+<tr><td class="n">astronaut</td><td class="n">30%</td><td class="n">586.28</td><td class="n">235.12</td><td class="n">157.56</td><td class="n">60.91</td><td class="n">26.16</td><td class="n">30.29</td></tr>
+<tr><td class="n">astronaut</td><td class="n">40%</td><td class="n">759.63</td><td class="n">361.74</td><td class="n">216.88</td><td class="n">92.69</td><td class="n">24.77</td><td class="n">28.46</td></tr>
+
+</tbody></table>
+<p>The prediction was lower mean edge MSE for A than M at 20% on each photograph. All three means support it.
+At 40% the error rises for both filters. The original blur is part of the clock reference. These observations concern
+three photographs, and ten seeds per photograph do not expand the number of distinct scenes.</p>
+<h3>Sliding histogram</h3>
+<p>At each horizontal shift remove the outgoing column and add the incoming one. A 16-group histogram locates the group
+containing the median, then at most 16 intensities are searched. The prediction was pixel equality with sorting and
+a shorter running time for K=9. The two implementations agreed on all 27 speed trials and all 150 noisy 5&times;5 pairs.</p>
+<div class="tcap">Table D2. Camera resized to each square side, K=9. Mean milliseconds over three trials per size.</div>
+<table><thead><tr><th>Side (pixels)</th><th>K</th><th>Sort (ms)</th><th>Histogram (ms)</th><th>Ratio</th></tr></thead><tbody><tr><td class="n">128</td><td class="n">9</td><td class="n">18.37</td><td class="n">0.67</td><td class="n">27.5x</td></tr>
+<tr><td class="n">256</td><td class="n">9</td><td class="n">72.48</td><td class="n">2.71</td><td class="n">26.7x</td></tr>
+<tr><td class="n">512</td><td class="n">9</td><td class="n">302.73</td><td class="n">10.40</td><td class="n">29.1x</td></tr>
+
+</tbody></table>
+<p>The histogram was faster at all three sizes here. Sorting ran first. Cache state and system load may affect the ratios.
+The other window sizes and timings are available in <code>results/photos/speed.csv</code>.</p>
 </body>
 </html>

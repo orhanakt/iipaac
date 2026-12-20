@@ -36,6 +36,7 @@ static void print_usage(const char *prog)
     printf("  %s --gui [IMAGE.pgm]               graphical interface (Windows only)\n", prog);
     printf("  %s --script FILE                   run an operation script\n", prog);
     printf("  %s --batch SCRIPT OUTDIR IMG...    apply SCRIPT to every image\n", prog);
+    printf("  %s --verify-experiment [RESULTS]       check recorded results without rewriting them\n", prog);
     printf("  %s --experiment [OUTDIR] [IMG...]  salt-and-pepper filter experiment\n", prog);
     printf("        (default images: data/smooth.pgm data/edges.pgm data/texture.pgm)\n");
     printf("  %s --photo-study [OUTDIR]          photo comparison and median benchmark\n", prog);
@@ -128,6 +129,14 @@ int main(int argc, char **argv)
         }
         done = batch_run(argv[2], argv[3], argv + 4, argc - 4);
         return done == argc - 4 ? 0 : 1;
+    }
+    if (strcmp(argv[1],"--verify-experiment") == 0) {
+        if (argc > 3) return 2;
+        if (!experiment_verify(argc == 3 ? argv[2] : "results",err,sizeof err)) {
+            fprintf(stderr,"Verification failed: %s\n",err);
+            return 1;
+        }
+        return 0;
     }
     if (strcmp(argv[1], "--experiment") == 0) {
         ExperimentConfig cfg;

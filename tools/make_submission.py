@@ -148,14 +148,16 @@ def find_browser():
 
 
 def print_pdf(browser, html_file, pdf_file):
-    profile = tempfile.mkdtemp(prefix="imgproc_pdf_")
+    (ROOT / "build").mkdir(exist_ok=True)
+    profile = tempfile.mkdtemp(prefix="imgproc_pdf_", dir=ROOT / "build")
     try:
         if pdf_file.exists():
             pdf_file.unlink()
-        subprocess.run([str(browser), "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-                        "--virtual-time-budget=10000", "--user-data-dir=" + profile,
+        subprocess.run([str(browser), "--headless", "--no-first-run", "--disable-extensions",
+                        "--disable-background-networking", "--disable-sync", "--disable-gpu",
+                        "--no-pdf-header-footer", "--user-data-dir=" + profile,
                         "--print-to-pdf=" + str(pdf_file), html_file.resolve().as_uri()],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+                       check=True, timeout=90)
     finally:
         shutil.rmtree(profile, ignore_errors=True)
     if not pdf_file.is_file() or pdf_file.stat().st_size == 0:
@@ -175,7 +177,7 @@ def project_files(tracked_only=False):
             yield name
 
 
-def write_commit_history(path):
+def write_commit_history(path, snapshot=False):
     """Version-control evidence: every commit with date, author, subject and changed files."""
     log = subprocess.run(["git", "log", "--reverse", "--date=format:%Y-%m-%d %H:%M", "--stat=100",
                           "--format=commit %h   %ad   %an%n    %s%n"],
@@ -187,12 +189,19 @@ def write_commit_history(path):
               f"Submission revision: {rev}\n"
               "CS3005 Term Project 1 - Orhan Akturk (240201009), Havana Sinem Mulayim (230201023)\n"
               "%s commits. Generated with: git log --reverse --stat\n\n" % count)
+    if snapshot:
+        header = header.replace("Submission revision:", "Base revision:")
+        header += "This working copy includes subsequent local changes described in docs/CONTRIBUTIONS.md.\n\n"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(header + log, encoding="utf-8", newline="\r\n")
 
 
-def main(final=False):
+def main(final=False, snapshot=False):
     out = OUT.with_name(NAME + "_Final") if final else OUT
+    if snapshot:
+        out = OUT.with_name(NAME + "_Updated")
+        if out.exists() or out.with_suffix(".zip").exists():
+            sys.exit("The updated package already exists. Use a fresh output name to preserve it.")
     if final:
         dirty = subprocess.check_output(["git", "status", "--porcelain", "--", *INCLUDE_FILES,
                                          *INCLUDE_DIRS, "report/"], cwd=ROOT, text=True, encoding="utf-8")
@@ -202,7 +211,8 @@ def main(final=False):
             sys.exit("The final package already exists. Move it first to preserve the old copy.")
     browser = find_browser()
     group = "Orhan Akt&uuml;rk (240201009) &middot; Havana Sinem M&uuml;layim (230201023)"
-    tmp = Path(tempfile.mkdtemp(prefix="imgproc_sub_"))
+    (ROOT / "build").mkdir(exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="imgproc_sub_", dir=ROOT / "build"))
     try:
         test_html = tmp / "test_document.html"
         test_html.write_text(page(
@@ -226,13 +236,15 @@ def main(final=False):
             md_to_html(re.sub(r"^CS3005 Term Project 1 .*$", "", read("docs/AI_USE_STATEMENT.md"), flags=re.M),
                        skip_title=True)), encoding="utf-8")
 
-        if not final and out.exists():
+        if not final and not snapshot and out.exists():
             shutil.rmtree(out)
         out.mkdir(parents=True)
         print("Printing PDFs:")
         report_pdf = ROOT / "report" / "CS3005_Project1_Report.pdf"
         if not final:
-            print_pdf(browser, ROOT / "report" / "CS3005_Project1_Report.html", report_pdf)
+            draft = tmp / report_pdf.name
+            print_pdf(browser, ROOT / "report" / "CS3005_Project1_Report.html", draft)
+            shutil.copy2(draft, report_pdf)
         shutil.copy2(report_pdf, out / report_pdf.name)
         print_pdf(browser, test_html, out / "CS3005_Project1_Test_Document.pdf")
         print_pdf(browser, contrib_html, out / "CS3005_Project1_Contributions_and_AI_Use.pdf")
@@ -245,10 +257,10 @@ def main(final=False):
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, dst)
         count += 1
-    write_commit_history(out / "docs" / "COMMIT_HISTORY.txt")
+    write_commit_history(out / "docs" / "COMMIT_HISTORY.txt", snapshot)
     print("Copied %d project files and wrote docs/COMMIT_HISTORY.txt." % count)
     print("Submission folder: %s" % out)
-    if final:
+    if final or snapshot:
         archive = out.with_suffix(".zip")
         with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as z:
             for file in sorted(out.rglob("*")):
@@ -262,5 +274,8 @@ def main(final=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--final", action="store_true", help="Package a clean revision with its committed report.")
-    main(final=parser.parse_args().final)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--snapshot", action="store_true", help="Package the working copy in a new Updated ZIP.")
+    mode.add_argument("--final", action="store_true", help="Package a clean revision with its committed report.")
+    args = parser.parse_args()
+    main(final=args.final, snapshot=args.snapshot)

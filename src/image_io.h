@@ -20,6 +20,7 @@ typedef enum {
 Image *pgm_load(const char *path, PgmFormat *format_out, char *err, size_t errlen);
 
 /* Save an image as P2 or P5. Returns 1 on success, 0 on failure (err set). */
+int pgm_snapshot(const Image *img, const char *path, char *err, size_t n);
 int pgm_save(const Image *img, const char *path, PgmFormat format,
              char *err, size_t errlen);
 

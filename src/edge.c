@@ -7,6 +7,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include "memcheck.h"
 #include <string.h>
 
 #define PI_D 3.14159265358979323846
@@ -14,7 +15,7 @@
 static double *image_to_255(const Image *src)
 {
     size_t i, n = image_pixel_count(src);
-    double *buf = (double *)malloc(n * sizeof(double));
+    double *buf = (double *)mem_alloc(n * sizeof(double));
     double scale = 255.0 / src->maxval;
     if (buf != NULL) {
         for (i = 0; i < n; i++) {
@@ -70,7 +71,7 @@ Image *edge_detect(const Image *src, EdgeKernel kernel, double threshold,
         return NULL;
     }
     in = image_to_255(src);
-    mag = (double *)malloc(n * sizeof(double));
+    mag = (double *)mem_alloc(n * sizeof(double));
     dst = image_create(src->width, src->height, src->maxval);
     if (in == NULL || mag == NULL || dst == NULL) {
         free(in);
@@ -138,13 +139,13 @@ int canny_hysteresis(const double *nms, int w, int h, double low, double high,
     unsigned char *own = NULL;
 
     if (cls == NULL) {
-        own = (unsigned char *)malloc(n);
+        own = (unsigned char *)mem_alloc(n);
         if (own == NULL) {
             return 0;
         }
         cls = own;
     }
-    stack = (size_t *)malloc(n * sizeof(size_t));
+    stack = (size_t *)mem_alloc(n * sizeof(size_t));
     if (stack == NULL) {
         free(own);
         return 0;
@@ -231,14 +232,14 @@ Image *edge_canny(const Image *src, double sigma, double low, double high,
     }
 
     in = image_to_255(src);
-    smooth = (double *)malloc(n * sizeof(double));
-    gx = (double *)malloc(n * sizeof(double));
-    gy = (double *)malloc(n * sizeof(double));
-    mag = (double *)malloc(n * sizeof(double));
-    dir = (double *)malloc(n * sizeof(double));
-    nms = (double *)malloc(n * sizeof(double));
-    edges = (unsigned char *)malloc(n);
-    classes = (unsigned char *)malloc(n);
+    smooth = (double *)mem_alloc(n * sizeof(double));
+    gx = (double *)mem_alloc(n * sizeof(double));
+    gy = (double *)mem_alloc(n * sizeof(double));
+    mag = (double *)mem_alloc(n * sizeof(double));
+    dir = (double *)mem_alloc(n * sizeof(double));
+    nms = (double *)mem_alloc(n * sizeof(double));
+    edges = (unsigned char *)mem_alloc(n);
+    classes = (unsigned char *)mem_alloc(n);
     dst = image_create(w, h, src->maxval);
     if (in == NULL || smooth == NULL || gx == NULL || gy == NULL || mag == NULL ||
         dir == NULL || nms == NULL || edges == NULL || classes == NULL || dst == NULL) {

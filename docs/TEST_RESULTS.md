@@ -2,7 +2,7 @@
 
 Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is an actual result produced by running the implementation.
 
-**127 of 127 tests passed.**
+**140 of 140 tests passed.**
 
 | ID | Category | Test | Input | Expected | Actual | Result |
 |---|---|---|---|---|---|---|
@@ -133,3 +133,16 @@ Generated automatically by `test_runner --md docs\TEST_RESULTS.md`. Every row is
 | T125 | lab | Canny stage previews match final detector | sigma 1.4, low 10 high 25 | five stages and equal final | checks=1, edges=69 | PASS |
 | T126 | lab | Rotation-invariant LBP comparison | 31x17 rotated 90 | L1 and chi-square zero | 0.000000 0.000000 | PASS |
 | T127 | lab | Invalid previews return no partial data | equal thresholds, 1x1 B, 101% noise | all rejected | checks=1 | PASS |
+| T128 | file I/O | Embedded NUL does not terminate a pixel early | P2 pixel 12 NUL x7 | reject as malformed | malformed pixel value '12' at row 0, column 0 | PASS |
+| T129 | session | Replay after saving over the source | negative, overwrite input, export, replay twice | both replays reproduce the negative | equal=1 | PASS |
+| T130 | lab | Pixel explanation | 3x3, row-major 0 to 8, centre, sigma 1 | sum 36, median and Gaussian 4, Gx 2 Gy 6 | sum 36 median 4 Gaussian 4.0000 Gx 2.0 Gy 6.0 | PASS |
+| T131 | lab | Pixel borders | 0..8 at upper left and x=3 | replicated sum 12, median 1, reject x=3 | checks=1 | PASS |
+| T132 | lab | Region statistics and comparison | [4 5,7 8] vs same crop | mean 6, four pixels, no edges, perfect match | mean 6.0, count 4, edges 0.0%, perfect 1 | PASS |
+| T133 | lab | Region boundaries | single pixel with mismatched reference, then invalid crop | no comparison, invalid crop rejected | checks=1 | PASS |
+| T134 | lab | Hysteresis advances one layer at a time | strong, three weak, gap, isolated weak | first layer reaches 2, final 4, isolated excluded | final count 4 | PASS |
+| T135 | lab | Tracking matches production Canny | scene, sigma 1.4, 10/25 | identical edge mask | equal=1, reached 1989 | PASS |
+| T136 | lab | Trial uses selected seed and Gaussian | 20%, seed 13, 5x5 sigma 1 | matches direct noise and filtering | equal=1 | PASS |
+| T137 | experiment | Same filename in two folders | one/image.pgm and two/image.pgm | separate labels and files | checks=1 | PASS |
+| T138 | experiment | Perfect PSNR statistics | two perfect trials | inf, no finite SD or paired verdict | checks=1 | PASS |
+| T139 | memory | Sequential allocation failures in Canny and history | fail each allocation in turn with undo and redo pending | each failure reports an error and leaves session intact, then succeeds | 17 failures, checks=1 | PASS |
+| T140 | memory | Load failures preserve current image | fail image, clone and log allocations | all six errors preserve the previous session | checks=1 | PASS |

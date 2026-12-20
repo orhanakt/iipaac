@@ -16,6 +16,7 @@
 #define HISTORY_H
 
 #include <stddef.h>
+#include "image.h"
 
 typedef struct {
     char **items;
@@ -32,6 +33,7 @@ int sl_copy(StringList *dst, const StringList *src); /* dst must be initialised 
 const char *sl_last(const StringList *sl);
 
 typedef struct {
+    const Image *original; /* borrowed from session until history_free */
     char source[1024];   /* file the current original came from */
     StringList pipeline;
     StringList log;

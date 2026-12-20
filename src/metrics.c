@@ -11,6 +11,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "memcheck.h"
 #include <time.h>
 
 #ifdef _WIN32
@@ -61,11 +62,11 @@ double metrics_ssim(const Image *a, const Image *b)
     if (w < win || h < win) {
         win = w < h ? w : h;
     }
-    sa = (double *)calloc(cells, sizeof(double));
-    sb = (double *)calloc(cells, sizeof(double));
-    saa = (double *)calloc(cells, sizeof(double));
-    sbb = (double *)calloc(cells, sizeof(double));
-    sab = (double *)calloc(cells, sizeof(double));
+    sa = (double *)mem_calloc(cells, sizeof(double));
+    sb = (double *)mem_calloc(cells, sizeof(double));
+    saa = (double *)mem_calloc(cells, sizeof(double));
+    sbb = (double *)mem_calloc(cells, sizeof(double));
+    sab = (double *)mem_calloc(cells, sizeof(double));
     if (sa == NULL || sb == NULL || saa == NULL || sbb == NULL || sab == NULL) {
         free(sa); free(sb); free(saa); free(sbb); free(sab);
         return -2.0; /* signals failure */

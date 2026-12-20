@@ -297,6 +297,33 @@ $m = Click 244
 $m = Click 241
 Expect ((Pipeline-Count) -eq 2) 'Delete step'
 $lab = Open-Lab
+Send-LabCommand 350
+Expect ((Get-LabStatus).Contains('Click a pixel')) 'pixel inspector initialized'
+Save-LabCapture 'pixel'
+Send-LabCommand 351
+Expect ((Get-LabStatus).Contains('Drag to select')) 'region analysis initialized'
+Start-Sleep -Milliseconds 150
+[void][GuiWin]::SendMessage($lab,0x0201,[IntPtr]1,[IntPtr]((245 -shl 16) -bor 170))
+[void][GuiWin]::SendMessage($lab,0x0202,[IntPtr]0,[IntPtr]((390 -shl 16) -bor 350))
+Save-LabCapture 'region'
+Send-LabCommand 352
+Expect ((Get-LabStatus).StartsWith('Step 0')) 'tracking begins at strong pixels'
+Send-LabCommand 361
+Expect ((Get-LabStatus).StartsWith('Step 1')) 'one step follows the first layer'
+Save-LabCapture 'tracking'
+Send-LabCommand 362
+Start-Sleep -Milliseconds 450
+Expect (-not (Get-LabStatus).StartsWith('Step 1 ')) 'automatic tracking advances'
+Send-LabCommand 363
+Expect ((Get-LabStatus).StartsWith('Step 0')) 'reset clears tracking'
+Send-LabCommand 353
+Set-LabChoice 370 2
+Set-LabChoice 371 1
+Set-LabChoice 372 2
+Set-LabChoice 373 1
+Set-LabChoice 374 2
+Expect ((Get-LabStatus).StartsWith('18 results')) 'three noise levels and six filters'
+Save-LabCapture 'trials'
 Send-LabCommand 303
 Set-LabTrack 340 65
 $point=[IntPtr]((310 -shl 16) -bor 555)
@@ -309,6 +336,8 @@ Expect ((Get-LabStatus).Contains('Absolute difference')) "zoom, pan and pixel co
 Send-LabCommand 304
 Save-LabCapture 'wipe'
 [void][GuiWin]::SendMessage([GuiWin]::GetDlgItem($lab,341),0x00F5,[IntPtr]::Zero,[IntPtr]::Zero)
+# Hover replaces the legend with pixel values. Sample the legend outside the image.
+[void][GuiWin]::SendMessage($lab,0x0200,[IntPtr]::Zero,[IntPtr]::Zero)
 Expect ((Get-LabStatus).Contains('dark = 0')) 'difference heatmap'
 Save-LabCapture 'heat'
 Send-LabCommand 306
@@ -428,7 +457,7 @@ function Save-Through-Dialog([string]$path) {
 }
 Save-Through-Dialog $result
 for ($i = 0; $i -lt 100 -and -not (Message).StartsWith('Saved'); $i++) { Start-Sleep -Milliseconds 100 }
-Expect ((Message).StartsWith("Saved $result (P2, 320x240")) "saved through the dialog: $(Message)"
+Expect ((Message).StartsWith("Saved $result (P2, 320x240",[StringComparison]::OrdinalIgnoreCase)) "saved through the dialog: $(Message)"
 Expect (-not [GuiWin]::Text($status).Contains('UNSAVED')) "status bar: no unsaved changes after saving"
 
 # saving again to the same file must ask first; No keeps the existing file

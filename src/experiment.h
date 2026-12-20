@@ -34,6 +34,7 @@ typedef struct {
     int save_images;            /* write noisy/filtered images (PGM+BMP)  */
 } ExperimentConfig;
 
+int experiment_verify(const char *dir, char *err, size_t n);
 void experiment_default_config(ExperimentConfig *cfg);
 
 /* Run the noise-removal experiment on the given images, writing all

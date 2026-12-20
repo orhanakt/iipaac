@@ -2,12 +2,14 @@
  * history.c - Operation history lists and export.
  */
 #include "history.h"
+#include "image_io.h"
 #include "ops.h"
 #include "util.h"
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "memcheck.h"
 #include <string.h>
 #include <time.h>
 
@@ -39,7 +41,7 @@ int sl_push(StringList *sl, const char *text)
     char *copy;
     if (sl->count == sl->capacity) {
         size_t cap = sl->capacity == 0 ? 8 : sl->capacity * 2;
-        char **grown = (char **)realloc(sl->items, cap * sizeof(char *));
+        char **grown = (char **)mem_resize(sl->items, cap * sizeof(char *));
         if (grown == NULL) {
             return 0;
         }
@@ -83,6 +85,7 @@ const char *sl_last(const StringList *sl)
 
 void history_init(History *h)
 {
+    h->original = NULL;
     h->source[0] = '\0';
     sl_init(&h->pipeline);
     sl_init(&h->log);
@@ -92,6 +95,7 @@ void history_free(History *h)
 {
     sl_free(&h->pipeline);
     sl_free(&h->log);
+    h->original = NULL;
     h->source[0] = '\0';
 }
 
@@ -130,6 +134,8 @@ int history_export(const History *h, const char *path, const char *last_saved,
     FILE *f;
     size_t i;
     int ok = 1;
+    char backup[PATH_LEN];
+    const char *source = h->source;
     char stamp[64];
     time_t now = time(NULL);
     struct tm *tmv = localtime(&now);
@@ -138,6 +144,35 @@ int history_export(const History *h, const char *path, const char *last_saved,
         strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M:%S", tmv);
     } else {
         snprintf(stamp, sizeof stamp, "unknown time");
+    }
+    /* A Save over the input changes the meaning of "load". Keep the actual
+       original beside the exported script when the source has changed. */
+    if (h->original) {
+        Image *disk = pgm_load(source, NULL, NULL, 0);
+        int changed = !disk || !image_equal(disk,h->original);
+        image_free(disk);
+        if (util_streq_nocase(path,source)) {
+            set_error(err,errlen,"choose a history file different from the input image");
+            return 0;
+        }
+        if (changed) {
+            for (i = 0; ; ++i) {
+                int len = snprintf(backup,sizeof backup,"%s.source%lu.pgm",path,(unsigned long)i);
+                if (len < 0 || len >= LINE_LEN-10 || i >= 10000) {
+                    set_error(err,errlen,"choose a shorter or different history path");
+                    return 0;
+                }
+                if (!util_file_exists(backup)) {
+                    if (!pgm_snapshot(h->original,backup,err,errlen)) return 0;
+                    break;
+                }
+                disk = pgm_load(backup,NULL,NULL,0);
+                changed = !disk || !image_equal(disk,h->original);
+                image_free(disk);
+                if (!changed) break;
+            }
+            source = backup;
+        }
     }
     f = fopen(path, "w");
     if (f == NULL) {
@@ -161,8 +196,8 @@ int history_export(const History *h, const char *path, const char *last_saved,
         fprintf(f, " -> save");
     }
     fprintf(f, "\n#\n# ---- Effective pipeline (original -> current image) ----\n");
-    if (h->source[0] != '\0') {
-        fprintf(f, strchr(h->source, '#') ? "load \"%s\"\n" : "load %s\n", h->source);
+    if (source[0] != '\0') {
+        fprintf(f, strchr(source, '#') ? "load \"%s\"\n" : "load %s\n", source);
     }
     for (i = 0; i < h->pipeline.count; i++) {
         fprintf(f, "%s\n", h->pipeline.items[i]);

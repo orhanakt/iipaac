@@ -1,6 +1,7 @@
 /* Shared comparison calculations for the Windows viewer and the photo study. */
 #include "lab.h"
 #include "edge.h"
+#include "memcheck.h"
 #include "filter.h"
 #include "image_io.h"
 #include "transform.h"
@@ -27,7 +28,7 @@ void lab_filters_free(FilterLab *lab)
     memset(lab, 0, sizeof *lab);
 }
 
-int lab_filters(FilterLab *lab, const Image *clean, int percent, int seed, char *err, size_t n)
+static int compare_filters(FilterLab *lab, const Image *clean, int percent, int seed, int trial, char *err, size_t n)
 {
     size_t count = image_pixel_count(clean), j, edges = 0;
     double *mag;
@@ -46,7 +47,8 @@ int lab_filters(FilterLab *lab, const Image *clean, int percent, int seed, char 
     for (j = 0; j < count; j++) edges += mag[j] >= 20.0;
     for (i = 0; i < LAB_FILTERS; i++) {
         double start, sum = 0;
-        if (!op_parse_line(commands[i], &lab->filter[i], err, n)) goto fail;
+        const char *command = trial && i>=4 ? (i==4 ? "gaussian 3 1" : "gaussian 5 1") : commands[i];
+        if (!op_parse_line(command, &lab->filter[i], err, n)) goto fail;
         start = timer_seconds();
         lab->output[i] = op_apply(lab->noisy, &lab->filter[i], err, n);
         lab->ms[i] = 1000.0 * (timer_seconds() - start);
@@ -59,7 +61,7 @@ int lab_filters(FilterLab *lab, const Image *clean, int percent, int seed, char 
         }
         lab->edge_mse[i] = edges ? sum / (double)edges : -1.0;
     }
-    if (!image_equal(lab->output[3], lab->output[5])) {
+    if (!trial && !image_equal(lab->output[3], lab->output[5])) {
         set_error(err, n, "histogram median disagrees with sorted median");
         goto fail;
     }
@@ -69,6 +71,16 @@ fail:
     free(mag);
     lab_filters_free(lab);
     return 0;
+}
+
+int lab_filters(FilterLab *lab, const Image *clean, int percent, int seed, char *err, size_t n)
+{
+    return compare_filters(lab,clean,percent,seed,0,err,n);
+}
+
+int lab_trial(FilterLab *lab, const Image *clean, int percent, int seed, char *err, size_t n)
+{
+    return compare_filters(lab,clean,percent,seed,1,err,n);
 }
 
 static void csv_header(FILE *f)
@@ -110,6 +122,7 @@ void lab_edges_free(EdgeLab *lab)
 {
     int i;
     for (i = 0; i < 5; i++) image_free(lab->stage[i]);
+    free(lab->suppressed);
     memset(lab, 0, sizeof *lab);
 }
 
@@ -140,6 +153,8 @@ int lab_edges(EdgeLab *lab, const Image *src, double sigma, int low, int high, c
         lab->stage[3]->pixels[j] = (unsigned char)(st.classes[j] == 2 ? 255 : st.classes[j] ? 110 : 0);
         lab->edge_count += lab->stage[4]->pixels[j] != 0;
     }
+    lab->suppressed = st.suppressed;
+    st.suppressed = NULL;
     canny_stages_free(&st);
     return 1;
 }
@@ -266,4 +281,106 @@ done:
     if (speed && !util_close_checked(speed)) ok = 0;
     if (!ok && err && n && !*err) set_error(err, n, "error writing photo study");
     return ok;
+}
+
+int lab_pixel(const Image *img, int x, int y, double sigma, PixelDetail *d)
+{
+    double pixels[9], gx[9], gy[9], mag[9];
+    int j;
+    memset(d,0,sizeof *d);
+    if (!img || x<0 || y<0 || x>=img->width || y>=img->height ||
+        !filter_gaussian_kernel(3,sigma,d->weights)) return 0;
+    for (j=0;j<9;j++) {
+        int xx=clamp_int(x+j%3-1,0,img->width-1);
+        int yy=clamp_int(y+j/3-1,0,img->height-1);
+        int v=IMG_AT(img,xx,yy), pos=j;
+        d->raw[j]=v;
+        d->sum+=v;
+        d->smooth+=v*d->weights[j];
+        pixels[j]=v*(255.0/img->maxval);
+        while (pos && d->sorted[pos-1]>v) {
+            d->sorted[pos]=d->sorted[pos-1];
+            pos--;
+        }
+        d->sorted[pos]=v;
+    }
+    edge_gradients_double(pixels,3,3,EDGE_SOBEL,gx,gy,mag);
+    d->gx=gx[4]; d->gy=gy[4]; d->magnitude=mag[4];
+    return 1;
+}
+
+int lab_region(const Image *img, const Image *ref, int x, int y, int width,
+               int height, Region *r, char *err, size_t n)
+{
+    Image *crop=transform_crop(img,x,y,width,height,err,n), *original=NULL;
+    size_t j, edges=0;
+    double *mag;
+    int ok=0;
+    memset(r,0,sizeof *r);
+    if (!crop) return 0;
+    mag=(double *)mem_alloc(image_pixel_count(crop)*sizeof *mag);
+    if (!mag || !edge_gradients(crop,EDGE_SOBEL,NULL,NULL,mag)) {
+        set_error(err,n,"insufficient memory for region gradients");
+        goto done;
+    }
+    for (j=0;j<image_pixel_count(crop);j++) edges+=mag[j]>=20.0;
+    r->edge_percent=100.0*(double)edges/(double)image_pixel_count(crop);
+    histogram_compute(crop,&r->hist);
+    image_stats(crop,&r->stats);
+    if (ref && ref->width==img->width && ref->height==img->height) {
+        original=transform_crop(ref,x,y,width,height,err,n);
+        if (!original || !metrics_compare(original,crop,&r->quality,err,n)) goto done;
+        r->comparable=1;
+    }
+    ok=1;
+done:
+    image_free(crop); image_free(original); free(mag);
+    return ok;
+}
+
+void walk_free(EdgeWalk *walk)
+{
+    image_free(walk->map);
+    free(walk->queue);
+    memset(walk,0,sizeof *walk);
+}
+
+int walk_start(EdgeWalk *walk, const Image *classes)
+{
+    size_t i, count=image_pixel_count(classes);
+    walk_free(walk);
+    walk->map=image_create(classes->width,classes->height,3);
+    walk->queue=(size_t *)mem_alloc(count*sizeof *walk->queue);
+    if (!walk->map || !walk->queue) {
+        walk_free(walk);
+        return 0;
+    }
+    for (i=0;i<count;i++) {
+        unsigned char v=classes->pixels[i];
+        walk->map->pixels[i]=(unsigned char)(v==255 ? 2 : v ? 1 : 0);
+        if (v==255) walk->queue[walk->tail++]=i;
+    }
+    return 1;
+}
+
+int walk_step(EdgeWalk *walk)
+{
+    size_t end=walk->tail;
+    Image *map=walk->map;
+    if (walk->head==end) return 0;
+    while (walk->head<end) {
+        size_t p=walk->queue[walk->head++];
+        int x=(int)(p%(size_t)map->width),y=(int)(p/(size_t)map->width),xx,yy;
+        for (yy=y-1;yy<=y+1;yy++) for (xx=x-1;xx<=x+1;xx++) {
+            size_t q;
+            if (xx<0 || yy<0 || xx>=map->width || yy>=map->height) continue;
+            q=(size_t)yy*map->width+xx;
+            if (map->pixels[q]==1) {
+                map->pixels[q]=3;
+                walk->queue[walk->tail++]=q;
+            }
+        }
+    }
+    walk->level++;
+    return walk->head<walk->tail;
 }

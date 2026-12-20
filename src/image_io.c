@@ -67,7 +67,7 @@ static int read_token(FILE *f, char *buf, size_t n, int *delim)
         return 0;
     }
     while (c != EOF && !isspace(c) && c != '#') {
-        if (len + 1 >= n) {
+        if (c == 0 || len + 1 >= n) {
             buf[len] = '\0';
             return -1;
         }
@@ -322,7 +322,7 @@ Image *pgm_load(const char *path, PgmFormat *format_out, char *err, size_t errle
 /* PGM saving                                                              */
 /* ---------------------------------------------------------------------- */
 
-int pgm_save(const Image *img, const char *path, PgmFormat format,
+static int write_pgm(const Image *img, const char *path, PgmFormat format, int exclusive,
              char *err, size_t errlen)
 {
     FILE *f;
@@ -337,7 +337,7 @@ int pgm_save(const Image *img, const char *path, PgmFormat format,
         set_error(err, errlen, "no file name given");
         return 0;
     }
-    f = fopen(path, "wb");
+    f = fopen(path, exclusive ? "wbx" : "wb");
     if (f == NULL) {
         set_error(err, errlen, "cannot create '%s'", path);
         return 0;
@@ -554,4 +554,14 @@ int normhist_save_csv(const double hist[256], const char *path,
         return 0;
     }
     return 1;
+}
+
+int pgm_save(const Image *img, const char *path, PgmFormat format, char *err, size_t n)
+{
+    return write_pgm(img, path, format, 0, err, n);
+}
+
+int pgm_snapshot(const Image *img, const char *path, char *err, size_t n)
+{
+    return write_pgm(img, path, PGM_FORMAT_P2, 1, err, n);
 }

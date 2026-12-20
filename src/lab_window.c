@@ -8,6 +8,7 @@
 #include <commctrl.h>
 #include <commdlg.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,13 +19,15 @@
 #include "transform.h"
 #include "util.h"
 
-enum { FILTERS, EDGES, TEXTURE, WIPE };
+enum { FILTERS, EDGES, TEXTURE, WIPE, INSPECT, REGION, WALK, DASH };
 enum {
     TAB = 300, FIT = 304, APPLY = 305, CLOSE_LAB = 306, STATUS = 307,
     NOISE = 310, SEED, RUN, CSV, CHOICE, DENSITY, SEED_LABEL,
     SIGMA = 320, LOW, HIGH, SIG_LABEL, LOW_LABEL, HIGH_LABEL, PRESET,
     SECOND = 330, ROTATE_B, MODE, ORIGINAL_B, TEXTURE_INFO,
-    SPLIT = 340, HEAT, SPLIT_LABEL
+    SPLIT = 340, HEAT, SPLIT_LABEL,
+    EXTRA_TAB=350, REGION_RESET=360, NEXT_WAVE, PLAY_WALK, RESET_WALK, WALK_LABEL,
+    DATASET=370, DENSITIES, METHOD, KSIZE, METRIC, TRIAL_SEED, TRIAL_LABEL, RERUN
 };
 typedef struct {
     HWND win;
@@ -35,6 +38,11 @@ typedef struct {
     Session *s;
     FilterLab filters;
     EdgeLab edges;
+    EdgeWalk walk;
+    Region region;
+    int x0,y0,x1,y1,selecting,playing;
+    FilterLab trials[3];
+    Image *sample;
     TextureLab texture;
     Image *other, *diff;
     const Image *src[8];
@@ -96,21 +104,41 @@ static HWND combo(LabWindow *w, int id, int x, int width, const char *const *ite
     return c;
 }
 
+static const int levels[] = {5,10,20};
+static const char *const trial_names[] = {"Mean","Median","Gaussian"};
+static const char *const measurements[] = {"MSE","PSNR (dB)","SSIM","Time (ms)"};
+
 static void controls(LabWindow *w)
 {
-    const char *tabs[] = {"Filter comparison", "Canny stages", "LBP texture", "Before / after"};
+    const char *tabs[] = {"Filters","Canny","LBP","Compare","Pixel","Region","Tracking","Trials"};
+    const char *sets[]={"Current","Smooth","Edges","Texture"};
+    const char *densities[]={"5%","10%","20%"};
+    const char *kernels[]={"3 x 3","5 x 5"};
     const char *presets[] = {"Fine   3 / 8", "Scene   10 / 25", "Strong   25 / 50", "Blur   2.5", "Custom"};
     const char *modes[] = {"Basic LBP", "Rotation invariant", "Uniform"};
     const char *names[LAB_FILTERS];
     int i;
-    for (i = 0; i < 4; i++) {
-        control(w,TAB+i,"BUTTON",tabs[i],12+i*135,10,131,BS_AUTORADIOBUTTON|BS_PUSHLIKE|WS_TABSTOP|
+    for (i = 0; i < 8; i++) {
+        control(w,i<4 ? TAB+i : EXTRA_TAB+i-4,"BUTTON",tabs[i],10+i*81,10,78,BS_AUTORADIOBUTTON|BS_PUSHLIKE|WS_TABSTOP|
                 (i == 0 ? WS_GROUP : 0));
     }
-    control(w,FIT,"BUTTON","Fit",564,10,58,WS_TABSTOP|WS_GROUP);
-    control(w,APPLY,"BUTTON","Apply result",630,10,118,WS_TABSTOP);
-    control(w,CLOSE_LAB,"BUTTON","Close",756,10,74,WS_TABSTOP);
+    control(w,FIT,"BUTTON","Fit",665,10,42,WS_TABSTOP|WS_GROUP);
+    control(w,APPLY,"BUTTON","Apply",711,10,77,WS_TABSTOP);
+    control(w,CLOSE_LAB,"BUTTON","Close",792,10,68,WS_TABSTOP);
     control(w,STATUS,"STATIC","",0,0,10,SS_LEFTNOWORDWRAP|SS_CENTERIMAGE|SS_NOPREFIX);
+    button(w,REGION_RESET,"Full image",12,102);
+    button(w,NEXT_WAVE,"Next step",12,95);
+    button(w,PLAY_WALK,"Play",112,74);
+    button(w,RESET_WALK,"Reset",191,74);
+    caption(w,WALK_LABEL,"",277,575);
+    combo(w,DATASET,10,110,sets,4,0);
+    combo(w,DENSITIES,126,78,densities,3,2);
+    combo(w,METHOD,210,115,trial_names,3,1);
+    combo(w,KSIZE,331,78,kernels,2,0);
+    combo(w,METRIC,415,118,measurements,4,1);
+    caption(w,TRIAL_LABEL,"Seed",545,42);
+    control(w,TRIAL_SEED,"EDIT","20261128",588,52,124,ES_AUTOHSCROLL|WS_TABSTOP);
+    button(w,RERUN,"Run trials",722,116);
     caption(w,DENSITY,"",12,97);
     track(w,NOISE,112,166,0,100,20);
     caption(w,SEED_LABEL,"Seed",290,38);
@@ -143,6 +171,13 @@ static void clear_preview(LabWindow *w)
         viewer_dib_free(&w->dib[i]);
         w->src[i] = NULL;
     }
+    KillTimer(w->win,2);
+    w->playing=0;
+    w->selecting=0;
+    for (i=0;i<3;i++) lab_filters_free(&w->trials[i]);
+    image_free(w->sample);
+    w->sample=NULL;
+    walk_free(&w->walk);
     lab_filters_free(&w->filters);
     lab_edges_free(&w->edges);
     lab_texture_free(&w->texture);
@@ -162,6 +197,75 @@ static void labels(LabWindow *w)
     SetWindowTextA(ctl(w,LOW_LABEL),buf);
     snprintf(buf, sizeof buf, "High %d", slider(w,HIGH));
     SetWindowTextA(ctl(w,HIGH_LABEL),buf);
+}
+
+static int region_update(LabWindow *w, char *err, size_t n)
+{
+    return lab_region(w->s->current,w->s->original,min(w->x0,w->x1),min(w->y0,w->y1),
+                      abs(w->x0-w->x1)+1,abs(w->y0-w->y1)+1,&w->region,err,n);
+}
+
+static void walk_update(LabWindow *w)
+{
+    EdgeWalk *v=&w->walk;
+    int y, done=v->head==v->tail;
+    int stride=(v->map->width+3)&~3;
+    BITMAPINFO *b=(BITMAPINFO *)w->dib[0].info;
+    RGBQUAD colors[4]={{0,0,0,0},{36,211,255,0},{86,71,255,0},{159,235,44,0}};
+    if (done) colors[1]=colors[0];
+    memcpy(b->bmiColors,colors,sizeof colors);
+    for (y=0;y<v->map->height;y++)
+        memcpy(w->dib[0].bits+(size_t)y*stride,v->map->pixels+(size_t)y*v->map->width,(size_t)v->map->width);
+    if (done) {
+        KillTimer(w->win,2);
+        w->playing=0;
+    }
+    EnableWindow(ctl(w,NEXT_WAVE),!done);
+    EnableWindow(ctl(w,PLAY_WALK),!done);
+    SetWindowTextA(ctl(w,PLAY_WALK),w->playing ? "Pause" : "Play");
+    snprintf(w->status,sizeof w->status,"Step %d    |    %lu of %lu edge pixels reached    |    %s",
+             v->level,(unsigned long)v->tail,(unsigned long)w->edges.edge_count,
+             done ? "Complete. Isolated weak pixels removed." : "One step follows one layer of 8-connected neighbours.");
+    note(w,w->status);
+    InvalidateRect(w->win,NULL,FALSE);
+}
+
+static int trials_start(LabWindow *w, char *err, size_t n)
+{
+    static const char *const paths[]={"","data/smooth.pgm","data/edges.pgm","data/texture.pgm"};
+    char buf[32];
+    long seed;
+    int i,k=choice(w,DATASET);
+    const Image *a=w->s->current;
+    GetWindowTextA(ctl(w,TRIAL_SEED),buf,sizeof buf);
+    if (GetWindowTextLengthA(ctl(w,TRIAL_SEED))>=(int)sizeof buf ||
+        !util_parse_int(buf,&seed) || seed<0 || seed>OP_SEED_MAX) {
+        set_error(err,n,"Seed must be an integer from 0 to 2147483647.");
+        return 0;
+    }
+    if (k>0) {
+        w->sample=pgm_load(paths[k],NULL,err,n);
+        if (!w->sample) return 0;
+        a=w->sample;
+    }
+    for (i=0;i<3;i++) if (!lab_trial(&w->trials[i],a,levels[i],(int)seed,err,n)) return 0;
+    w->count=3;
+    w->src[0]=a;
+    snprintf(w->status,sizeof w->status,"18 results   |   One shared noisy image per density   |   Seed %ld   |   Gaussian sigma 1   |   Times are single runs.",seed);
+    return 1;
+}
+
+static int select_trial(LabWindow *w)
+{
+    int i=choice(w,METHOD)*2+choice(w,KSIZE);
+    FilterLab *trial=&w->trials[choice(w,DENSITIES)];
+    w->src[1]=trial->noisy;
+    w->src[2]=trial->output[i];
+    for (i=1;i<3;i++) {
+        viewer_dib_free(&w->dib[i]);
+        if (!viewer_dib_make(&w->dib[i],w->src[i])) return 0;
+    }
+    return 1;
 }
 
 static void refresh_lab(LabWindow *w)
@@ -187,12 +291,34 @@ static void refresh_lab(LabWindow *w)
         w->src[1] = w->filters.noisy;
         for (i = 0; i < LAB_FILTERS; i++) w->src[i+2] = w->filters.output[i];
         snprintf(w->status,sizeof w->status,"One noisy copy for all filters. Green = best quality. Click a result to select it. Wheel zooms, drag pans.");
-    } else if (w->mode == EDGES) {
+    } else if (w->mode == DASH) {
+        ok=trials_start(w,err,sizeof err);
+        if (ok && !select_trial(w)) {
+            ok=0;
+            set_error(err,sizeof err,"Insufficient memory for trial previews.");
+        }
+    } else if (w->mode == REGION) {
+        w->count=1;
+        w->x0=w->y0=0; w->x1=a->width-1; w->y1=a->height-1;
+        ok=region_update(w,err,sizeof err);
+        snprintf(w->status,sizeof w->status,"Drag to select a rectangle. Right drag pans. Quality compares matching coordinates in the original.");
+    } else if (w->mode == EDGES || w->mode == INSPECT || w->mode == WALK) {
         ok = lab_edges(&w->edges,a,slider(w,SIGMA)/10.0,slider(w,LOW),slider(w,HIGH),err,sizeof err);
         w->count = 6;
         for (i = 0; i < 5; i++) w->src[i+1] = w->edges.stage[i];
         snprintf(w->status,sizeof w->status,"%lu edge pixels  (%.3f%%)     |     Weak = grey, strong = white. Only connected weak chains survive.",
                  (unsigned long)w->edges.edge_count,100.0*(double)w->edges.edge_count/(double)image_pixel_count(a));
+        if (ok && w->mode==INSPECT) {
+            w->count=1;
+            snprintf(w->status,sizeof w->status,"Click a pixel to inspect its neighbourhood. Borders repeat. Canny uses its own smoothing radius.");
+        } else if (ok && w->mode==WALK) {
+            w->count=1;
+            ok=walk_start(&w->walk,w->edges.stage[3]);
+            if (!ok) set_error(err,sizeof err,"Insufficient memory for tracking.");
+            w->src[0]=w->walk.map;
+            snprintf(w->status,sizeof w->status,"Sigma %.1f    Low %d    High %d    |    Adjust thresholds in Canny.",slider(w,SIGMA)/10.0,slider(w,LOW),slider(w,HIGH));
+            SetWindowTextA(ctl(w,WALK_LABEL),w->status);
+        }
     } else if (w->mode == TEXTURE) {
         ok = lab_texture(&w->texture,a,b,(LbpMode)choice(w,MODE),err,sizeof err);
         w->count = 4;
@@ -217,6 +343,7 @@ static void refresh_lab(LabWindow *w)
                  w->heat ? "Absolute difference: dark = 0, red to yellow = larger" : "Drag the divider: original on left, current on right");
     }
     for (i = 0; ok && i < w->count; i++) {
+        if (w->mode==DASH && i>0) continue;
         ok = viewer_dib_make(&w->dib[i], w->src[i]);
         if (!ok) set_error(err,sizeof err,"Insufficient memory for preview.");
     }
@@ -234,7 +361,8 @@ static void refresh_lab(LabWindow *w)
         snprintf(w->status,sizeof w->status,"%s",err);
     }
     w->valid = ok;
-    EnableWindow(ctl(w,APPLY),ok && w->mode != WIPE);
+    if (ok && w->mode==WALK) walk_update(w);
+    EnableWindow(ctl(w,APPLY),ok && w->mode < WIPE);
     EnableWindow(ctl(w,CSV),ok && w->mode == FILTERS);
     note(w,w->status);
     InvalidateRect(w->win,NULL,FALSE);
@@ -247,12 +375,18 @@ static void switch_lab(LabWindow *w, int mode)
     w->mode = mode;
     w->zoom = 1;
     w->pan_x = w->pan_y = 0;
-    CheckRadioButton(w->win,TAB,TAB+3,TAB+mode);
+    for (i=0;i<8;i++) CheckDlgButton(w->win,i<4 ? TAB+i : EXTRA_TAB+i-4,
+                                    i==mode ? BST_CHECKED : BST_UNCHECKED);
+    for (i=REGION_RESET;i<=RERUN;i++) {
+        HWND item=ctl(w,i);
+        int show=i==REGION_RESET ? mode==REGION : i<DATASET ? mode==WALK : mode==DASH;
+        if (item) ShowWindow(item,show ? SW_SHOW : SW_HIDE);
+    }
     for (i = NOISE; i <= SPLIT_LABEL; i++) {
         HWND item = ctl(w,i);
-        if (item) ShowWindow(item, (i-NOISE)/10 == mode ? SW_SHOW : SW_HIDE);
+        if (item) ShowWindow(item, (i-NOISE)/10 == (mode==INSPECT ? EDGES : mode) ? SW_SHOW : SW_HIDE);
     }
-    SetWindowTextA(ctl(w,APPLY),mode == TEXTURE ? "Apply A map" : "Apply result");
+    SetWindowTextA(ctl(w,APPLY),mode == TEXTURE ? "Apply A" : "Apply");
     refresh_lab(w);
 }
 
@@ -272,7 +406,7 @@ static void apply_lab(LabWindow *w)
     Op ops[2];
     char err[ERR_LEN], line[80];
     int count = 1;
-    if (!w->valid || w->mode == WIPE) return;
+    if (!w->valid || w->mode >= WIPE) return;
     if (w->mode == FILTERS) {
         int index = choice(w,CHOICE);
         if (index < 0 || index >= LAB_FILTERS) return;
@@ -442,6 +576,204 @@ static void texture_detail(LabWindow *w, HDC dc, RECT box)
     }
 }
 
+static void detail_line(LabWindow *w, HDC dc, RECT *r, int emphasis, const char *fmt,...)
+{
+    char text[180];
+    va_list args;
+    va_start(args,fmt);
+    vsnprintf(text,sizeof text,fmt,args);
+    va_end(args);
+    title(w,dc,*r,text,emphasis ? ACCENT : INK,emphasis);
+    OffsetRect(r,0,r->bottom-r->top);
+}
+
+static void inspect_panel(LabWindow *w, HDC dc, RECT box)
+{
+    const Image *a=w->s->current;
+    int x=w->sample_x, y=w->sample_y, i;
+    double sigma=slider(w,SIGMA)/10.0;
+    size_t pos=(size_t)y*a->width+x;
+    int cls=w->edges.stage[3]->pixels[pos],kept=w->edges.stage[4]->pixels[pos];
+    PixelDetail d;
+    RECT r=box;
+    if (!lab_pixel(a,x,y,sigma,&d)) return;
+    r.bottom=r.top+min(u(w,29),(box.bottom-box.top)/15);
+    detail_line(w,dc,&r,1,"Pixel (%d, %d)   /   3 x 3 samples",x,y);
+    for (i=0;i<9;i+=3)
+        detail_line(w,dc,&r,0,"%3d          %3d          %3d",d.raw[i],d.raw[i+1],d.raw[i+2]);
+    detail_line(w,dc,&r,1,"Mean    %d / 9 = %.2f   ->   %d",d.sum,d.sum/9.0,(d.sum+4)/9);
+    detail_line(w,dc,&r,0,"%d  %d  %d  %d  [%d]  %d  %d  %d  %d",d.sorted[0],d.sorted[1],d.sorted[2],
+                d.sorted[3],d.sorted[4],d.sorted[5],d.sorted[6],d.sorted[7],d.sorted[8]);
+    detail_line(w,dc,&r,1,"Median    fifth sorted value = %d",d.sorted[4]);
+    detail_line(w,dc,&r,1,"Gaussian weights   /   sigma %.1f",sigma);
+    for (i=0;i<9;i+=3)
+        detail_line(w,dc,&r,0,"%.4f       %.4f       %.4f",d.weights[i],d.weights[i+1],d.weights[i+2]);
+    detail_line(w,dc,&r,0,"Weighted sum %.3f   ->   %d",d.smooth,(int)clamp_round(d.smooth,a->maxval));
+    detail_line(w,dc,&r,1,"Sobel (0-255)   Gx %.2f    Gy %.2f    |G| %.2f",d.gx,d.gy,d.magnitude);
+    detail_line(w,dc,&r,0,"Canny after suppression %.3f   /   thresholds %d, %d",
+                w->edges.suppressed[pos],slider(w,LOW),slider(w,HIGH));
+    detail_line(w,dc,&r,1,"%s",cls==255 ? "Strong edge" : !cls ? "Suppressed or below threshold" :
+                kept ? "Weak edge connected to a strong edge" : "Isolated weak edge removed");
+}
+
+static void region_panel(LabWindow *w, HDC dc, RECT box)
+{
+    Region *roi=&w->region;
+    RECT r=box, plot;
+    unsigned long peak=1;
+    int i;
+    r.bottom=r.top+min(u(w,32),(box.bottom-box.top)/13);
+    detail_line(w,dc,&r,1,"Selected area    %d x %d",abs(w->x1-w->x0)+1,abs(w->y1-w->y0)+1);
+    detail_line(w,dc,&r,0,"(%d, %d) to (%d, %d)",min(w->x0,w->x1),min(w->y0,w->y1),
+                max(w->x0,w->x1),max(w->y0,w->y1));
+    if (w->selecting) {
+        detail_line(w,dc,&r,1,"Release to calculate region metrics");
+        return;
+    }
+    detail_line(w,dc,&r,0,"Min %d    Max %d    Mean %.2f    SD %.2f",roi->stats.min,roi->stats.max,
+                roi->stats.mean,roi->stats.stddev);
+    detail_line(w,dc,&r,0,"Sobel >= 20    /    %.2f%% of pixels",roi->edge_percent);
+    if (roi->comparable) {
+        detail_line(w,dc,&r,1,"Original vs current");
+        detail_line(w,dc,&r,0,"MSE %.3f      SSIM %.4f",roi->quality.mse,roi->quality.ssim);
+        if (roi->quality.perfect) detail_line(w,dc,&r,0,"PSNR infinite   /   perfect match");
+        else detail_line(w,dc,&r,0,"PSNR %.3f dB",roi->quality.psnr);
+    } else detail_line(w,dc,&r,0,"Comparison requires equal image dimensions");
+    detail_line(w,dc,&r,1,"Current histogram    /    0 to 255");
+    plot=r;
+    plot.bottom=box.bottom-u(w,16);
+    InflateRect(&plot,-u(w,16),0);
+    fill(dc,plot,PAPER);
+    for (i=0;i<256;i++) if (roi->hist.counts[i]>peak) peak=roi->hist.counts[i];
+    for (i=0;i<256;i++) if (roi->hist.counts[i]) {
+        RECT bar=plot;
+        bar.left+=i*(plot.right-plot.left)/256;
+        bar.right=max(bar.left+1,plot.left+(i+1)*(plot.right-plot.left)/256);
+        bar.top=bar.bottom-max(1,(int)((double)roi->hist.counts[i]*(plot.bottom-plot.top)/peak));
+        fill(dc,bar,BLUE);
+    }
+}
+
+static double trial_value(const FilterLab *t, int i, int m)
+{
+    return m==0 ? t->quality[i].mse : m==1 ? t->quality[i].psnr :
+           m==2 ? t->quality[i].ssim : t->ms[i];
+}
+
+static void trial_panel(LabWindow *w, HDC dc, RECT body)
+{
+    int d=choice(w,DENSITIES),selected=choice(w,METHOD)*2+choice(w,KSIZE);
+    int m=choice(w,METRIC),i,j,gap=u(w,8),width=(body.right-body.left)/3;
+    int top=body.top+(body.bottom-body.top)*48/100;
+    int row=(body.bottom-top)/8;
+    double peak=0;
+    RECT label;
+    for (i=0;i<3;i++) {
+        char text[80];
+        RECT r;
+        SetRect(&r,body.left+i*width+gap,body.top,body.left+(i+1)*width-gap,top-gap);
+        fill(dc,r,INK);
+        label=r; label.bottom=label.top+u(w,26);
+        if (!i) snprintf(text,sizeof text,"Reference");
+        else if (i==1) snprintf(text,sizeof text,"Shared noise   /   %d%%",levels[d]);
+        else snprintf(text,sizeof text,"%s   /   %d x %d",trial_names[selected/2],
+                      selected%2 ? 5 : 3,selected%2 ? 5 : 3);
+        title(w,dc,label,text,RGB(255,255,255),1);
+        r.top=label.bottom;
+        w->tile[i]=r;
+        draw_image(w,dc,i,r);
+        for (j=0;j<6;j++) {
+            double v=trial_value(&w->trials[i],j,m);
+            if (isfinite(v)) peak=fmax(peak,fabs(v));
+        }
+    }
+    width=(body.right-body.left-u(w,150))/3;
+    fill(dc,(RECT){body.left,top,body.right,body.bottom},RGB(255,255,255));
+    for (j=-1;j<6;j++) {
+        char text[80];
+        SetRect(&label,body.left,top+(j+1)*row,body.left+u(w,150),top+(j+2)*row);
+        if (j<0) snprintf(text,sizeof text,"%s",measurements[m]);
+        else snprintf(text,sizeof text,"%s  %d x %d",trial_names[j/2],j%2 ? 5 : 3,j%2 ? 5 : 3);
+        title(w,dc,label,text,j==selected ? ACCENT : INK, j<0 || j==selected);
+        for (i=0;i<3;i++) {
+            RECT cell=label;
+            cell.left=label.right+i*width+gap;
+            cell.right=cell.left+width-2*gap;
+            if (j<0) snprintf(text,sizeof text,"%d%% noise",levels[i]);
+            else {
+                double val=trial_value(&w->trials[i],j,m);
+                RECT bar=cell;
+                int highlight=i==d && j==selected;
+                bar.top=bar.bottom-u(w,4);
+                fill(dc,bar,PAPER);
+                bar.right=bar.left+(int)((bar.right-bar.left)*(!isfinite(val) ? 1.0 : peak>0 ? fabs(val)/peak : 0.0));
+                fill(dc,bar,highlight ? ACCENT : val<0 ? ORANGE : BLUE);
+                cell.bottom=bar.top;
+                if (!isfinite(val)) snprintf(text,sizeof text,"Perfect");
+                else snprintf(text,sizeof text,"%.4f",val);
+            }
+            title(w,dc,cell,text,i==d ? ACCENT : INK, j<0 || j==selected);
+        }
+    }
+    SetRect(&label,body.left,top+7*row,body.right,body.bottom);
+    title(w,dc,label,m==0 || m==3 ? "Lower is better" : "Higher is better",INK,0);
+}
+
+static void detail_view(LabWindow *w, HDC dc, RECT body)
+{
+    RECT r=body,box=body,mark;
+    int gap=u(w,10);
+    InflateRect(&r,-gap,0);
+    if (w->mode==WALK) {
+        static const char *const legend[]={"Strong","Pending weak","Connected weak","Removed / background"};
+        static const COLORREF colors[]={RGB(255,71,86),RGB(255,211,36),RGB(44,235,159),RGB(0,0,0)};
+        int i,step=(r.right-r.left)/4;
+        box.top=r.bottom-u(w,34);
+        r.bottom=box.top;
+        for (i=0;i<4;i++) {
+            RECT key;
+            box.left=r.left+i*step;
+            box.right=box.left+step;
+            SetRect(&key,box.left,box.top+gap,box.left+gap,box.bottom-gap);
+            fill(dc,key,colors[i]);
+            title(w,dc,box,legend[i],INK,1);
+        }
+    } else {
+        box.right=r.right;
+        box.left=r.right-min(u(w,430),(r.right-r.left)/2);
+        r.right=box.left-gap;
+        fill(dc,box,RGB(255,255,255));
+        if (w->mode==INSPECT) inspect_panel(w,dc,box);
+        else region_panel(w,dc,box);
+    }
+    w->tile[0]=r;
+    fill(dc,r,INK);
+    draw_image(w,dc,0,r);
+    if (w->mode!=WALK) {
+        const Image *a=w->src[0];
+        RECT dst=w->dest[0];
+        int x=w->mode==INSPECT ? w->sample_x : min(w->x0,w->x1);
+        int y=w->mode==INSPECT ? w->sample_y : min(w->y0,w->y1);
+        int x2=w->mode==INSPECT ? x : max(w->x0,w->x1);
+        int y2=w->mode==INSPECT ? y : max(w->y0,w->y1);
+        int saved=SaveDC(dc);
+        HBRUSH brush=CreateSolidBrush(RGB(38,255,193));
+        IntersectClipRect(dc,r.left,r.top,r.right,r.bottom);
+        SetRect(&mark,dst.left+MulDiv(x,dst.right-dst.left,a->width),
+                dst.top+MulDiv(y,dst.bottom-dst.top,a->height),
+                dst.left+MulDiv(x2+1,dst.right-dst.left,a->width),
+                dst.top+MulDiv(y2+1,dst.bottom-dst.top,a->height));
+        if (w->mode==INSPECT) InflateRect(&mark,u(w,4),u(w,4));
+        mark.right=max(mark.left+1,mark.right);
+        mark.bottom=max(mark.top+1,mark.bottom);
+        FrameRect(dc,&mark,brush);
+        InflateRect(&mark,1,1);
+        FrameRect(dc,&mark,(HBRUSH)GetStockObject(BLACK_BRUSH));
+        DeleteObject(brush);
+        RestoreDC(dc,saved);
+    }
+}
+
 static void draw_lab(LabWindow *w, HDC dc, RECT body)
 {
     static const char *const stages[] = {"Input","1   Gaussian","2   Gradient magnitude",
@@ -455,6 +787,8 @@ static void draw_lab(LabWindow *w, HDC dc, RECT body)
         title(w,dc,body,w->status,ORANGE,1);
         return;
     }
+    if (w->mode==DASH) { trial_panel(w,dc,body); return; }
+    if (w->mode>=INSPECT) { detail_view(w,dc,body); return; }
     if (w->mode == WIPE) {
         RECT clip;
         int split;
@@ -544,6 +878,26 @@ static void mouse_lab(LabWindow *w, int x, int y, int down)
     POINT p = {x,y};
     int i;
     if (!w->valid) return;
+    if ((w->mode==REGION || w->mode==INSPECT) && (down==1 || w->selecting)) {
+        RECT dst=w->dest[0], hit;
+        const Image *a=w->src[0];
+        int sx,sy;
+        if (!IntersectRect(&hit,&dst,&w->tile[0]) || (down && !PtInRect(&hit,p))) return;
+        sx=(int)(((long long)clamp_int(x,hit.left,hit.right-1)-dst.left)*a->width/(dst.right-dst.left));
+        sy=(int)(((long long)clamp_int(y,hit.top,hit.bottom-1)-dst.top)*a->height/(dst.bottom-dst.top));
+        if (w->mode==INSPECT) {
+            w->sample_x=sx; w->sample_y=sy;
+        } else {
+            if (down) {
+                w->x0=sx; w->y0=sy;
+                w->selecting=1;
+                SetCapture(w->win);
+            }
+            w->x1=sx; w->y1=sy;
+        }
+        InvalidateRect(w->win,NULL,FALSE);
+        return;
+    }
     if (down) {
         w->drag = (down == 1 && w->mode == WIPE && !w->heat) ? 2 : 1;
         w->px = x;
@@ -600,7 +954,35 @@ static void lab_command(LabWindow *w, int id, int code)
 {
     if (w->initializing) return;
     if (id >= TAB && id < TAB+4) { switch_lab(w,id-TAB); return; }
+    if (id>=EXTRA_TAB && id<EXTRA_TAB+4) { switch_lab(w,INSPECT+id-EXTRA_TAB); return; }
     switch (id) {
+    case DATASET:
+        if (code==CBN_SELCHANGE) refresh_lab(w);
+        return;
+    case DENSITIES: case METHOD: case KSIZE: case METRIC:
+        if (code==CBN_SELCHANGE && w->valid && w->mode==DASH) {
+            if (id!=METRIC && !select_trial(w)) {
+                w->valid=0;
+                snprintf(w->status,sizeof w->status,"Insufficient memory. Run trials again.");
+                note(w,w->status);
+            }
+            InvalidateRect(w->win,NULL,FALSE);
+        }
+        return;
+    case TRIAL_SEED:
+        if (code==EN_CHANGE && w->mode==DASH) schedule(w);
+        return;
+    case RERUN: case RESET_WALK: case REGION_RESET: refresh_lab(w); return;
+    case NEXT_WAVE:
+        if (w->valid && w->mode==WALK) { walk_step(&w->walk); walk_update(w); }
+        return;
+    case PLAY_WALK:
+        if (w->valid && w->mode==WALK) {
+            if (w->playing) { KillTimer(w->win,2); w->playing=0; }
+            else w->playing=SetTimer(w->win,2,170,NULL)!=0;
+            walk_update(w);
+        }
+        return;
     case IDCANCEL: case CLOSE_LAB: DestroyWindow(w->win); return;
     case APPLY: apply_lab(w); return;
     case FIT:
@@ -673,11 +1055,17 @@ static LRESULT CALLBACK lab_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_HSCROLL:
         if (w->mode == WIPE) InvalidateRect(hwnd,NULL,FALSE);
         else {
-            if (w->mode == EDGES) SendMessageA(ctl(w,PRESET),CB_SETCURSEL,4,0);
+            if (w->mode == EDGES || w->mode==INSPECT) SendMessageA(ctl(w,PRESET),CB_SETCURSEL,4,0);
             schedule(w);
         }
         return 0;
-    case WM_TIMER: if (wp == 1) refresh_lab(w); return 0;
+    case WM_TIMER:
+        if (wp==1) refresh_lab(w);
+        if (wp==2 && w->playing && w->valid && w->mode==WALK) {
+            walk_step(&w->walk);
+            walk_update(w);
+        }
+        return 0;
     case WM_MOUSEWHEEL:
         w->zoom = fmin(16,fmax(1,w->zoom*(GET_WHEEL_DELTA_WPARAM(wp)>0 ? 1.25 : 0.8)));
         w->pan_x = w->pan_y = 0;
@@ -687,10 +1075,24 @@ static LRESULT CALLBACK lab_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         mouse_lab(w,GET_X_LPARAM(lp),GET_Y_LPARAM(lp),msg == WM_MOUSEMOVE ? 0 : msg == WM_LBUTTONDOWN ? 1 : 2);
         return 0;
     case WM_LBUTTONUP: case WM_RBUTTONUP:
+        if (w->selecting) {
+            char err[ERR_LEN];
+            mouse_lab(w,GET_X_LPARAM(lp),GET_Y_LPARAM(lp),0);
+            w->selecting=0;
+            if (!region_update(w,err,sizeof err)) {
+                w->valid=0;
+                snprintf(w->status,sizeof w->status,"%s",err);
+                note(w,err);
+            }
+            InvalidateRect(hwnd,NULL,FALSE);
+        }
         if (GetCapture() == hwnd) ReleaseCapture();
         w->drag = 0;
         return 0;
-    case WM_CAPTURECHANGED: w->drag = 0; return 0;
+    case WM_CAPTURECHANGED:
+        w->drag=0;
+        if (w->selecting) refresh_lab(w);
+        return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: paint_lab(w); return 0;
     case WM_CTLCOLORSTATIC:

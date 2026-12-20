@@ -7,6 +7,7 @@
  * written as Markdown for the test document.
  */
 #include "edge.h"
+#include "experiment.h"
 #include "filter.h"
 #include "gui.h"
 #include "history.h"
@@ -980,6 +981,47 @@ static void test_robustness(void)
 /* ------------------------------------------------------------------ */
 
 static const char *g_imgproc = NULL;
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+/* Launch the real executable. On Windows redirect explicit handles and
+   collect its exit code directly without an intermediate command shell. */
+static int launch_app(const char *args, const char *input, const char *output)
+{
+    char cmd[PATH_LEN*2];
+#ifdef _WIN32
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    SECURITY_ATTRIBUTES sa = {sizeof sa,NULL,TRUE};
+    DWORD code = 1;
+    memset(&si,0,sizeof si);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    if (snprintf(cmd,sizeof cmd,"\"%s\" %s",g_imgproc,args) >= (int)sizeof cmd) return -1;
+    si.hStdInput = CreateFileA(input ? input : "NUL",GENERIC_READ,FILE_SHARE_READ,&sa,OPEN_EXISTING,0,NULL);
+    si.hStdError = si.hStdOutput = CreateFileA(output,GENERIC_WRITE,FILE_SHARE_READ,&sa,CREATE_ALWAYS,0,NULL);
+    if (si.hStdInput != INVALID_HANDLE_VALUE && si.hStdOutput != INVALID_HANDLE_VALUE &&
+        CreateProcessA(g_imgproc,cmd,NULL,NULL,TRUE,CREATE_NO_WINDOW,NULL,NULL,&si,&pi)) {
+        if (WaitForSingleObject(pi.hProcess,60000) == WAIT_OBJECT_0)
+            GetExitCodeProcess(pi.hProcess,&code);
+        else {
+            TerminateProcess(pi.hProcess,1);
+            WaitForSingleObject(pi.hProcess,5000);
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    if (si.hStdInput != INVALID_HANDLE_VALUE) CloseHandle(si.hStdInput);
+    if (si.hStdOutput != INVALID_HANDLE_VALUE) CloseHandle(si.hStdOutput);
+    return (int)code;
+#else
+    if (snprintf(cmd,sizeof cmd,"\"%s\" %s < %s > %s 2>&1",g_imgproc,args,
+                 input ? input : "/dev/null",output) >= (int)sizeof cmd) return -1;
+    return system(cmd);
+#endif
+}
 
 static int write_text(const char *path, const char *text)
 {
@@ -1009,7 +1051,7 @@ static int file_contains(const char *path, const char *needle)
 
 static void test_end_to_end(void)
 {
-    char err[ERR_LEN] = "", cmd[PATH_LEN];
+    char err[ERR_LEN] = "";
     Image *src, *expected = NULL, *got;
     int rc;
 
@@ -1046,8 +1088,7 @@ static void test_end_to_end(void)
                "2\n" OUT "e2e_result.pgm\n1\n"      /* save as P2              */
                "13\ny\n" OUT "e2e_history.txt\n"    /* export history          */
                "0\n");                              /* exit                    */
-    snprintf(cmd, sizeof cmd, "\"%s\" < " OUT "menu_input.txt > " OUT "menu_output.txt 2>&1", g_imgproc);
-    rc = system(cmd);
+    rc = launch_app("", OUT "menu_input.txt", OUT "menu_output.txt");
 
     /* expected result computed directly with the library */
     if (src != NULL) {
@@ -1085,8 +1126,7 @@ static void test_end_to_end(void)
 
     /* input ends in the middle of a dialog: the program must exit cleanly */
     write_text(OUT "menu_input_eof.txt", "1\n" OUT "unfamiliar.pgm\n6\n");
-    snprintf(cmd, sizeof cmd, "\"%s\" < " OUT "menu_input_eof.txt > " OUT "menu_output_eof.txt 2>&1", g_imgproc);
-    rc = system(cmd);
+    rc = launch_app("", OUT "menu_input_eof.txt", OUT "menu_output_eof.txt");
     record("end-to-end", "Input ends in the middle of a menu dialog (EOF)", "load, open filter menu, then EOF",
            "program exits cleanly with code 0, no endless loop", rc == 0, "exit=%d", rc);
 
@@ -1182,7 +1222,7 @@ static void test_mutation_gaps(void)
  * "load" line is typed in the command prompt (menu 16). */
 static void test_command_prompt_unsaved(void)
 {
-    char err[ERR_LEN] = "", cmd[PATH_LEN];
+    char err[ERR_LEN] = "";
     Image *src, *expected, *got;
     int rc;
     if (g_imgproc == NULL || !util_file_exists(g_imgproc)) {
@@ -1202,9 +1242,7 @@ static void test_command_prompt_unsaved(void)
                "\n"                                   /* back to the main menu          */
                "2\n" OUT "e2e_cancel.pgm\n1\n"        /* save                           */
                "0\n");
-    snprintf(cmd, sizeof cmd, "\"%s\" < " OUT "menu_input_cancel.txt > " OUT "menu_output_cancel.txt 2>&1",
-             g_imgproc);
-    rc = system(cmd);
+    rc = launch_app("", OUT "menu_input_cancel.txt", OUT "menu_output_cancel.txt");
     expected = src ? intensity_negative(src, err, sizeof err) : NULL;
     got = pgm_load(OUT "e2e_cancel.pgm", NULL, err, sizeof err);
     record("end-to-end", "Command-prompt load/run asks before discarding unsaved changes",
@@ -1305,7 +1343,6 @@ static void test_extensions(void)
 
     /* batch processing through the real program: two images and a missing one */
     {
-        char cmd[PATH_LEN];
         Image *a = sample_scene(30, 20), *b = sample_texture(24, 24), *ea = NULL, *eb = NULL;
         Image *got_a, *got_b, *copy_a;
         int rc, ok = 1;
@@ -1325,9 +1362,8 @@ static void test_extensions(void)
         remove(OUT "batch/batch_b_out.pgm");
         remove(OUT "batch/batch_a_copy.pgm");
         write_text(OUT "batch_script.txt", "median 3\nnegative\nsave $OUT/$NAME_copy.pgm p5\n");
-        snprintf(cmd, sizeof cmd, "\"%s\" --batch " OUT "batch_script.txt " OUT "batch " OUT "batch_a.pgm "
-                 OUT "batch_b.pgm " OUT "batch_missing.pgm > " OUT "batch_output.txt 2>&1", g_imgproc);
-        rc = system(cmd);
+        rc = launch_app("--batch " OUT "batch_script.txt " OUT "batch " OUT "batch_a.pgm "
+                        OUT "batch_b.pgm " OUT "batch_missing.pgm", NULL, OUT "batch_output.txt");
         {
             Image *t = filter_median(a, 3, err, sizeof err);
             ea = t ? intensity_negative(t, err, sizeof err) : NULL;
@@ -1408,7 +1444,6 @@ static void test_review_fixes(void)
         record("end-to-end", "Size and basic statistics are shown right after loading", "-",
                "program available", 0, "%s not found (build imgproc first)", g_imgproc ? g_imgproc : "imgproc");
     } else {
-        char cmd[PATH_LEN];
         Image *src = sample_scene(30, 20), *other = sample_edges(12, 8), *neg, *keep, *repl;
         int rc;
         pgm_save(src, OUT "ow_src.pgm", PGM_FORMAT_P2, err, sizeof err);
@@ -1420,9 +1455,7 @@ static void test_review_fixes(void)
                    "2\n" OUT "ow_keep.pgm\nn\n"          /* existing file -> keep it       */
                    "2\n" OUT "ow_replace.pgm\ny\n1\n"    /* existing file -> replace it    */
                    "0\n");
-        snprintf(cmd, sizeof cmd, "\"%s\" < " OUT "menu_input_overwrite.txt > " OUT
-                 "menu_output_overwrite.txt 2>&1", g_imgproc);
-        rc = system(cmd);
+        rc = launch_app("", OUT "menu_input_overwrite.txt", OUT "menu_output_overwrite.txt");
         neg = intensity_negative(src, err, sizeof err);
         keep = pgm_load(OUT "ow_keep.pgm", NULL, err, sizeof err);
         repl = pgm_load(OUT "ow_replace.pgm", NULL, err, sizeof err);
@@ -2052,6 +2085,158 @@ static void test_analysis(void)
     image_free(img); image_free(rot); image_free(small);
 }
 
+static void test_release(void)
+{
+    const int vals[]={0,1,2,3,4,5,6,7,8};
+    static const char bad[]="P2\n1 1\n255\n12\0x7\n";
+    const char *paths[]={OUT "one/image.pgm",OUT "two/image.pgm"};
+    char err[ERR_LEN]="";
+    Image *img=make_image(3,3,255,vals), *v, *q;
+    Session s,replay;
+    ScriptContext ctx;
+    Op op;
+    int ok,i;
+    FILE *f=fopen(OUT "nul.pgm","wb");
+    PixelDetail detail;
+    Region r;
+    EdgeWalk walk={0};
+    EdgeLab lab={0};
+    FilterLab trial={0};
+    ExperimentConfig cfg;
+    ok=f && fwrite(bad,1,sizeof bad-1,f)==sizeof bad-1;
+    if (f) fclose(f);
+    v=pgm_load(OUT "nul.pgm",NULL,err,sizeof err);
+    record("file I/O","Embedded NUL does not terminate a pixel early","P2 pixel 12 NUL x7",
+           "reject as malformed",ok && !v && strstr(err,"malformed"),"%s",err);
+    image_free(v);
+    session_init(&s); session_init(&replay); script_context_init(&ctx); ctx.verbose=0;
+    ok=pgm_save(img,OUT "over #1.pgm",PGM_FORMAT_P2,err,sizeof err) &&
+       session_load(&s,OUT "over #1.pgm",err,sizeof err) &&
+       op_parse_line("negative",&op,err,sizeof err) && session_apply(&s,&op,err,sizeof err) &&
+       session_save(&s,OUT "over #1.pgm",PGM_FORMAT_P2,err,sizeof err) &&
+       history_export(&s.history,OUT "over #1.txt",s.last_saved,err,sizeof err) &&
+       script_run_file(&replay,OUT "over #1.txt",&ctx,err,sizeof err) &&
+       image_equal(replay.current,s.current) && image_equal(replay.original,img) &&
+       script_run_file(&replay,OUT "over #1.txt",&ctx,err,sizeof err) && image_equal(replay.current,s.current);
+    record("session","Replay after saving over the source","negative, overwrite input, export, replay twice",
+           "both replays reproduce the negative",ok,"equal=%d",ok);
+    session_free(&s); session_free(&replay);
+    ok=lab_pixel(img,1,1,1,&detail) && detail.sum==36 && detail.sorted[4]==4 &&
+       fabs(detail.smooth-4)<1e-9 && detail.gx==2 && detail.gy==6 &&
+       fabs(detail.magnitude-sqrt(40.0))<1e-9;
+    record("lab","Pixel explanation","3x3, row-major 0 to 8, centre, sigma 1",
+           "sum 36, median and Gaussian 4, Gx 2 Gy 6",ok,"sum %d median %d Gaussian %.4f Gx %.1f Gy %.1f",
+           detail.sum,detail.sorted[4],detail.smooth,detail.gx,detail.gy);
+    ok=lab_pixel(img,0,0,1,&detail) && detail.sum==12 && detail.sorted[4]==1 &&
+       !lab_pixel(img,3,0,1,&detail);
+    record("lab","Pixel borders","0..8 at upper left and x=3","replicated sum 12, median 1, reject x=3",ok,"checks=%d",ok);
+    ok=lab_region(img,img,1,1,2,2,&r,err,sizeof err) && r.comparable && r.quality.perfect &&
+       r.stats.min==4 && r.stats.max==8 && r.stats.mean==6 && r.hist.total==4 && r.hist.counts[7]==1 &&
+       r.edge_percent==0;
+    record("lab","Region statistics and comparison","[4 5,7 8] vs same crop",
+           "mean 6, four pixels, no edges, perfect match",ok,"mean %.1f, count %lu, edges %.1f%%, perfect %d",
+           r.stats.mean,r.hist.total,r.edge_percent,r.quality.perfect);
+    v=make_constant(2,2,50);
+    ok=lab_region(img,v,0,0,1,1,&r,err,sizeof err) && !r.comparable && r.stats.count==1 &&
+       !lab_region(img,v,2,2,2,2,&r,err,sizeof err);
+    record("lab","Region boundaries","single pixel with mismatched reference, then invalid crop",
+           "no comparison, invalid crop rejected",ok,"checks=%d",ok);
+    image_free(v);
+    {
+        const int codes[]={255,110,110,110,0,110};
+        v=make_image(6,1,255,codes);
+        ok=walk_start(&walk,v) && walk.tail==1 && walk_step(&walk) && walk.tail==2 &&
+           walk.map->pixels[2]==1 && walk_step(&walk) && walk_step(&walk) &&
+           !walk_step(&walk) && walk.tail==4 && walk.map->pixels[3]==3 && walk.map->pixels[5]==1;
+        record("lab","Hysteresis advances one layer at a time","strong, three weak, gap, isolated weak",
+               "first layer reaches 2, final 4, isolated excluded",ok,"final count %lu",(unsigned long)walk.tail);
+        walk_free(&walk); image_free(v);
+    }
+    v=pgm_load("data/scene.pgm",NULL,err,sizeof err);
+    ok=v && lab_edges(&lab,v,1.4,10,25,err,sizeof err) && walk_start(&walk,lab.stage[3]);
+    if (ok) {
+        while (walk_step(&walk)) { /* traverse to completion */ }
+        for (i=0;i<(int)image_pixel_count(v);i++)
+            if ((walk.map->pixels[i]>=2)!=(lab.stage[4]->pixels[i]>0)) ok=0;
+    }
+    record("lab","Tracking matches production Canny","scene, sigma 1.4, 10/25",
+           "identical edge mask",ok,"equal=%d, reached %lu",ok,(unsigned long)walk.tail);
+    walk_free(&walk); lab_edges_free(&lab); image_free(v);
+    ok=lab_trial(&trial,img,20,13,err,sizeof err);
+    v=noise_salt_pepper(img,0.20,13,err,sizeof err);
+    q=v ? filter_gaussian(v,5,1,err,sizeof err) : NULL;
+    ok=ok && image_equal(v,trial.noisy) && image_equal(q,trial.output[5]);
+    record("lab","Trial uses selected seed and Gaussian","20%, seed 13, 5x5 sigma 1",
+           "matches direct noise and filtering",ok,"equal=%d",ok);
+    lab_filters_free(&trial); image_free(v); image_free(q);
+    util_mkdir(OUT "one"); util_mkdir(OUT "two");
+    write_text(paths[0],"P2\n1 1\n255\n100\n");
+    write_text(paths[1],"P2\n1 1\n255\n180\n");
+    experiment_default_config(&cfg);
+    cfg.nseeds=2; cfg.repetitions=1; cfg.ndensities=1;
+    ok=experiment_run(&cfg,OUT "collision",paths,2,err,sizeof err);
+    v=pgm_load(OUT "collision/images/001_image_clean.pgm",NULL,err,sizeof err);
+    q=pgm_load(OUT "collision/images/002_image_clean.pgm",NULL,err,sizeof err);
+    ok=ok && v && q && v->pixels[0]==100 && q->pixels[0]==180 &&
+       file_contains(OUT "collision/experiment_results.csv","001_image,") &&
+       file_contains(OUT "collision/experiment_results.csv","002_image,");
+    record("experiment","Same filename in two folders","one/image.pgm and two/image.pgm",
+           "separate labels and files",ok,"checks=%d",ok);
+    image_free(v); image_free(q);
+    ok=ok && file_contains(OUT "collision/experiment_summary.csv","001_image,0.05,median,3,2,inf,NA,") &&
+       file_contains(OUT "collision/experiment_summary.md","inf (2 perfect)") &&
+       file_contains(OUT "collision/experiment_hypotheses.csv","insufficient pairs");
+    record("experiment","Perfect PSNR statistics","two perfect trials","inf, no finite SD or paired verdict",ok,"checks=%d",ok);
+    image_free(img);
+}
+
+static void test_allocation_failures(void)
+{
+    Session s;
+    Op op;
+    char err[ERR_LEN]="";
+    int i, ok, failures=0;
+    Image *before, *copy;
+    session_init(&s);
+    ok=session_load(&s,DATA "hand_filter_3x3.pgm",err,sizeof err) &&
+       op_parse_line("negative",&op,err,sizeof err) && session_apply(&s,&op,err,sizeof err) &&
+       session_apply(&s,&op,err,sizeof err) && session_undo(&s,NULL,0,err,sizeof err);
+    before=s.current;
+    copy=before ? image_clone(before) : NULL;
+    ok=ok && copy && op_parse_line("canny 1.4 10 25",&op,err,sizeof err);
+    for (i=0;ok && i<64;i++) {
+        int applied;
+        size_t logged=s.history.log.count;
+        err[0]=0;
+        mem_fail_after(i);
+        applied=session_apply(&s,&op,err,sizeof err);
+        mem_fail_after(-1);
+        if (applied) break;
+        failures++;
+        ok=err[0] && before==s.current && image_equal(s.current,copy) && s.undo_count==1 && s.redo_count==1 &&
+           s.history.pipeline.count==1 && logged==s.history.log.count && !strcmp(sl_last(&s.history.pipeline),"negative");
+    }
+    ok=ok && failures>=15 && i<64 && s.redo_count==0 && s.undo_count==2 &&
+       session_undo(&s,NULL,0,err,sizeof err) && image_equal(s.current,copy);
+    record("memory","Sequential allocation failures in Canny and history","fail each allocation in turn with undo and redo pending",
+           "each failure reports an error and leaves session intact, then succeeds",ok,"%d failures, checks=%d",failures,ok);
+    image_free(copy); session_free(&s);
+    session_init(&s);
+    ok=session_load(&s,DATA "hand_filter_3x3.pgm",err,sizeof err);
+    before=s.current;
+    for (i=0;ok && i<6;i++) {
+        int loaded;
+        err[0]=0;
+        mem_fail_after(i);
+        loaded=session_load(&s,DATA "small_2x2.pgm",err,sizeof err);
+        mem_fail_after(-1);
+        ok=!loaded && err[0] && s.current==before && s.current->width==3;
+    }
+    record("memory","Load failures preserve current image","fail image, clone and log allocations",
+           "all six errors preserve the previous session",ok,"checks=%d",ok);
+    session_free(&s);
+}
+
 static void write_markdown(const char *path, int passed)
 {
     FILE *f = fopen(path, "w");
@@ -2133,6 +2318,8 @@ int main(int argc, char **argv)
     test_gui_form();
     test_regressions();
     test_analysis();
+    test_release();
+    test_allocation_failures();
     for (i = 0; i < g_count; i++) {
         passed += g_results[i].pass;
     }

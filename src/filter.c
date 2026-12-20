@@ -7,6 +7,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include "memcheck.h"
 #include <string.h>
 
 int filter_size_ok(int k)
@@ -41,7 +42,7 @@ static Image *new_like(const Image *src, char *err, size_t errlen)
 static int box_sums(const Image *src, int k, long *sums)
 {
     int w = src->width, h = src->height, r = k / 2, x, y, d;
-    long *rows = (long *)malloc((size_t)w * (size_t)h * sizeof(long));
+    long *rows = (long *)mem_alloc((size_t)w * (size_t)h * sizeof(long));
     if (rows == NULL) {
         return 0;
     }
@@ -78,7 +79,7 @@ Image *filter_mean(const Image *src, int k, char *err, size_t errlen)
         return NULL;
     }
     n = image_pixel_count(src);
-    sums = (long *)malloc(n * sizeof(long));
+    sums = (long *)mem_alloc(n * sizeof(long));
     if (sums == NULL) {
         set_error(err, errlen, "out of memory");
         return NULL;
@@ -101,7 +102,7 @@ Image *filter_mean(const Image *src, int k, char *err, size_t errlen)
 int filter_box_mean_double(const Image *src, int k, double *out)
 {
     size_t i, n = image_pixel_count(src);
-    long *sums = (long *)malloc(n * sizeof(long));
+    long *sums = (long *)mem_alloc(n * sizeof(long));
     double area = (double)k * k;
     if (sums == NULL || !box_sums(src, k, sums)) {
         free(sums);
@@ -163,7 +164,7 @@ int filter_gaussian_double(const double *src, double *dst, int w, int h,
     if (k < 1 || k > 63 || k % 2 == 0 || !gaussian_1d(k, sigma, g)) {
         return 0;
     }
-    tmp = (double *)malloc((size_t)w * (size_t)h * sizeof(double));
+    tmp = (double *)mem_alloc((size_t)w * (size_t)h * sizeof(double));
     if (tmp == NULL) {
         return 0;
     }
@@ -192,7 +193,7 @@ int filter_gaussian_double(const double *src, double *dst, int w, int h,
 static double *image_to_double(const Image *src)
 {
     size_t i, n = image_pixel_count(src);
-    double *buf = (double *)malloc(n * sizeof(double));
+    double *buf = (double *)mem_alloc(n * sizeof(double));
     if (buf != NULL) {
         for (i = 0; i < n; i++) {
             buf[i] = src->pixels[i];
@@ -215,7 +216,7 @@ Image *filter_gaussian(const Image *src, int k, double sigma, char *err, size_t 
     }
     n = image_pixel_count(src);
     in = image_to_double(src);
-    out = (double *)malloc(n * sizeof(double));
+    out = (double *)mem_alloc(n * sizeof(double));
     if (in == NULL || out == NULL) {
         free(in);
         free(out);

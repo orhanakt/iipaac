@@ -32,6 +32,8 @@ jobs:
         run: make test
       - name: Run the noise-removal experiment once
         run: ./imgproc --experiment build/ci-results > build-ci-experiment.log && tail -n 25 build-ci-experiment.log
+      - name: Verify the freshly generated default experiment
+        run: ./imgproc --verify-experiment build/ci-results
       - name: AddressSanitizer + UndefinedBehaviorSanitizer (includes leak detection)
         run: make asan
 

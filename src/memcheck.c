@@ -82,3 +82,32 @@ int memcheck_enabled(void)
 }
 
 #endif
+
+#include <stdlib.h>
+static long fail_after = -1;
+
+void mem_fail_after(long successful)
+{
+    fail_after = successful;
+}
+
+static int injected_failure(void)
+{
+    if (fail_after < 0) return 0;
+    return fail_after-- == 0;
+}
+
+void *mem_alloc(size_t bytes)
+{
+    return injected_failure() ? NULL : malloc(bytes);
+}
+
+void *mem_calloc(size_t count, size_t bytes)
+{
+    return injected_failure() ? NULL : calloc(count,bytes);
+}
+
+void *mem_resize(void *ptr, size_t bytes)
+{
+    return injected_failure() ? NULL : realloc(ptr,bytes);
+}

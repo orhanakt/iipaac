@@ -2,6 +2,7 @@
 #define IMGPROC_LAB_H
 
 #include "metrics.h"
+#include "intensity.h"
 #include "ops.h"
 #include "lbp.h"
 
@@ -22,6 +23,7 @@ const char *lab_filter_name(int i);
 typedef struct {
     Image *stage[5];
     size_t edge_count;
+    double *suppressed;
 } EdgeLab;
 
 int lab_edges(EdgeLab *lab, const Image *src, double sigma, int low, int high, char *err, size_t n);
@@ -38,4 +40,33 @@ void lab_texture_free(TextureLab *lab);
 
 int lab_study(const char *dir, char *err, size_t n);
 
+/* Pixel explanations use a replicated 3x3 neighbourhood. */
+typedef struct {
+    int raw[9], sorted[9], sum;
+    double weights[9], smooth, gx, gy, magnitude;
+} PixelDetail;
+int lab_pixel(const Image *img, int x, int y, double sigma, PixelDetail *d);
+
+typedef struct {
+    Histogram hist;
+    ImageStats stats;
+    QualityMetrics quality;
+    double edge_percent;
+    int comparable;
+} Region;
+int lab_region(const Image *img, const Image *reference, int x, int y, int width,
+               int height, Region *r, char *err, size_t n);
+
+/* Multi-source breadth-first traversal of the Canny class image.
+   0 background, 1 unreached weak, 2 strong, 3 connected weak. */
+typedef struct {
+    Image *map;
+    size_t *queue, head, tail;
+    int level;
+} EdgeWalk;
+int walk_start(EdgeWalk *walk, const Image *classes);
+int walk_step(EdgeWalk *walk);
+void walk_free(EdgeWalk *walk);
+
+int lab_trial(FilterLab *lab, const Image *clean, int percent, int seed, char *err, size_t n);
 #endif

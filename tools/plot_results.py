@@ -21,6 +21,7 @@ Figures
     7_canny_thresholds.png     Canny with different threshold settings
 """
 import csv
+import math
 import os
 import sys
 
@@ -104,7 +105,8 @@ def load_summary(results):
 
 def series(data, img, flt, k, field):
     pts = data.get((img, flt, k), [])
-    xs = [p["density"] for p in pts if p[field] is not None]
+    pts = [p for p in pts if p[field] is not None and math.isfinite(p[field])]
+    xs = [p["density"] for p in pts]
     ys = [p[field] for p in pts if p[field] is not None]
     es = [p[field + "_sd"] or 0.0 for p in pts if p[field] is not None]
     return xs, ys, es
@@ -132,6 +134,8 @@ def fig_metric_vs_density(data, images, sizes, field, ylabel, title, fname, out,
     panels = [i for i in images if i != "ALL"] + ["ALL"]
     if skip_without:
         panels = [p for p in panels if series(data, p, "median", sizes[0], field)[0]]
+    if not panels:
+        return None
     fig, axes = plt.subplots(1, len(panels), figsize=(3.1 * len(panels), 3.3), sharey=True)
     if len(panels) == 1:
         axes = [axes]
@@ -167,6 +171,8 @@ def fig_tradeoff(data, images, sizes, out):
     """Noise left in flat regions (x) vs. detail lost at edges (y), per density.
     Both coordinates are averaged over the SAME images: those that have edge pixels."""
     with_edges = [i for i in images if i != "ALL" and series(data, i, "median", sizes[0], "edge")[0]]
+    if not with_edges:
+        return None
     densities = sorted({p["density"] for p in data.get(("ALL", "median", sizes[0]), [])})
 
     def avg(flt, k, d, field):
@@ -249,6 +255,11 @@ def fig_hypotheses(results, out):
     fig, axes = plt.subplots(2, 1, figsize=(7.2, 0.33 * sum(heights) + 2.2),
                              gridspec_kw={"height_ratios": heights})
     for ax, (xlabel, rs) in zip(axes, groups):
+        rs = [r for r in rs if r["mean_diff"] != "NA"]
+        if not rs:
+            ax.text(0.5, 0.5, "Insufficient finite pairs", ha="center", va="center")
+            ax.set_axis_off()
+            continue
         ypos = list(range(len(rs)))[::-1]
         for y, r in zip(ypos, rs):
             mean, lo, hi = float(r["mean_diff"]), float(r["ci95_low"]), float(r["ci95_high"])

@@ -5,6 +5,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include "memcheck.h"
 #include <string.h>
 
 int image_size_ok(long width, long height)
@@ -31,11 +32,11 @@ Image *image_create(int width, int height, int maxval)
         return NULL;
     }
     count = (size_t)width * (size_t)height;
-    img = (Image *)malloc(sizeof(Image));
+    img = (Image *)mem_alloc(sizeof(Image));
     if (img == NULL) {
         return NULL;
     }
-    img->pixels = (unsigned char *)calloc(count, sizeof(unsigned char));
+    img->pixels = (unsigned char *)mem_calloc(count, sizeof(unsigned char));
     if (img->pixels == NULL) {
         free(img);
         return NULL;

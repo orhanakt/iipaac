@@ -6,6 +6,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include "memcheck.h"
 
 #define PI_D 3.14159265358979323846
 
@@ -81,7 +82,7 @@ Image *noise_salt_pepper(const Image *clean, double density, unsigned long long 
     if (count == 0) {
         return noisy;
     }
-    idx = (unsigned long *)malloc((size_t)n * sizeof(unsigned long));
+    idx = (unsigned long *)mem_alloc((size_t)n * sizeof(unsigned long));
     if (idx == NULL) {
         image_free(noisy);
         set_error(err, errlen, "out of memory");

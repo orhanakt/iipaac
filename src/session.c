@@ -97,6 +97,7 @@ int session_set_image(Session *s, Image *img, const char *label, char *err, size
     session_free(s);
     s->history = fresh;
     s->original = img;
+    s->history.original = img;
     s->current = copy;
     snprintf(s->filename, sizeof s->filename, "%s", label);
     s->last_saved[0] = '\0';

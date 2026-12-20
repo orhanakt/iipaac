@@ -14,6 +14,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "memcheck.h"
 #include <string.h>
 
 #ifdef _WIN32
@@ -43,7 +44,7 @@ char *util_strdup(const char *s)
         return NULL;
     }
     len = strlen(s);
-    copy = (char *)malloc(len + 1);
+    copy = (char *)mem_alloc(len + 1);
     if (copy != NULL) {
         memcpy(copy, s, len + 1);
     }

@@ -43,3 +43,14 @@ document what was checked. Section 10 of the report summarizes the same evidence
 | Disabled step length checks | `f097952` | `src/session.c`, T122 at 153 and 154 bytes |
 | Regression and GUI checks | `e64e480` | `tests/test_main.c`, `tools/gui_check.ps1`, T110–T127 |
 | Photographic trials and median speed | `66ffa29` | `results/photos/photos.csv` (900 rows), `results/photos/speed.csv` (27 pairs) |
+
+## Additional implementation and validation
+
+Codex assisted with the implementation and validation recorded below.
+
+| Commit | Change | Implementation | Evidence |
+|---|---|---|---|
+| `8193d03` | PGM validation and original-image recovery | src/image_io.c, src/history.c, src/session.c | T128–T129 |
+| `8193d03` | Pixel, Region, Tracking and Trials | src/lab.c, src/lab_window.c | T130–T136, tools/gui_check.ps1 |
+| `8193d03` | Experiment identifiers, perfect results and replay | src/experiment.c, src/main.c | T137–T138, --verify-experiment |
+| `8193d03` | Allocation failure and Windows menu tests | src/memcheck.c, tests/test_main.c | T139–T140, docs/MEMORY_CHECK.md |

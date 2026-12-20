@@ -391,7 +391,7 @@ A hypothesis is "supported" only when the whole interval is on the predicted sid
 
 | What | Where | How to regenerate |
 |---|---|---|
-| 127 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
+| 140 correctness / robustness / end-to-end tests | `docs/TEST_RESULTS.md` | `build.bat test` |
 | Memory: 0 leaks in every program mode, including the GUI | `docs/MEMORY_CHECK.md` | `build.bat memcheck` |
 | Test-suite strength: 39 deliberate bugs, all detected | `docs/MUTATION_TESTING.md` | `python tools/mutation_test.py` |
 | Graphical viewer shows both images, program exits normally | `docs/images/viewer_original_vs_current.png` | `powershell -File tools\viewer_check.ps1` |
@@ -531,3 +531,28 @@ empty required boxes.
   `tools/gui_check.ps1` exercises the four lab tabs and the pipeline controls.
   `scripts/lab_demo.txt` exercises the portable commands. See `results/photos/README.md`
   for the separate photo study and the speed comparison.
+
+## Inspecting pixels and regions
+
+Pixel samples the replicated 3×3 neighbourhood. The Gaussian example uses this fixed window.
+Canny uses its own sigma-dependent window and thresholded non-maximum suppression values.
+Region crops before calculating the histogram, Sobel density and SSIM, so boundary replication occurs
+at the crop boundary. Equal dimensions permit comparison at matching coordinates, without registration.
+
+Tracking adds every strong pixel to a queue. Each step processes only the previous frontier.
+It changes a weak pixel's state before enqueuing it, so each position enters the queue at most once.
+The final reached set is compared pixel by pixel with the stack-based detector in T135.
+Trials reuses the editor filters with one shared noisy input per density and a common seed.
+All four inspection modes own only preview data and leave the session unchanged.
+
+## Recovery and reproducibility
+
+The history borrows the original image from the session. At export, changed or missing input is replaced
+in the replay script by an exclusively created snapshot of that original. An existing identical snapshot
+can be reused. Keep referenced inputs and paths intact after export.
+The allocation hook defaults to disabled. T139 arms it for one allocation at a time and checks image
+identity, log length, pipeline, undo and redo on failure. T140 repeats the check when replacing an image.
+Windows menu tests redirect handles directly to a child process and check its exit code.
+The default experiment verifier recomputes measurements and compares the published
+six-decimal quality fields, representative pixels and Canny settings. It validates timing records
+without requiring repeated wall-clock measurements to be identical.

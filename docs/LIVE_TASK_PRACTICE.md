@@ -9,7 +9,7 @@ the other explains or repairs it, then swap.
 Useful while practising:
 
 ```powershell
-.\build.bat test        # build both programs and run all 127 tests
+.\build.bat test        # build both programs and run all 140 tests
 .\imgproc.exe           # interactive menu
 .\imgproc.exe --gui data\scene.pgm   # graphical interface (Windows)
 git diff                # what you changed
@@ -101,8 +101,7 @@ O(N·k⁴) overall. The mean filter is O(N·k) thanks to separable sums. Measure
 zero?</summary>
 
 PSNR = 10·log₁₀(MAX²/MSE); identical images have MSE = 0. `metrics_psnr` checks `mse <= 0` first
-and returns `HUGE_VAL`, printed as "inf (perfect reconstruction)" (test T63). Inside averages it
-counts as 100 dB, which is documented.
+and returns `HUGE_VAL`, printed as "inf (perfect reconstruction)" (test T63). The summary counts perfect reconstructions separately. Only finite PSNR values enter the mean. Both values must be finite for a paired difference.
 </details>
 
 <details><summary>A11. What prevents an integer overflow when a file declares a huge image

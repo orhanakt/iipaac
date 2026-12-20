@@ -32,3 +32,8 @@ check and extended T122 to check both sides of the limit. The photo study uses p
 * All results in the report come from running the program. Before submission we re-ran the
   experiment, which reproduced the quality values exactly (timings vary), and checked the images and charts
   visually.
+
+Codex also implemented the Pixel, Region, Tracking and Trials views, the read-only experiment check
+and the reliability changes in T128–T140. Validation included a hand-calculated 3×3 neighbourhood,
+two replays after overwriting the input, comparison of both Canny traversals and simulated allocation
+failures. The report preserves the original measurements and distinguishes them from live preview timings.

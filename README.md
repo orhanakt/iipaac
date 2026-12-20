@@ -54,15 +54,24 @@ are part of Windows. Nothing else.
 ### Analysis lab and additional experiment
 
 Start `.\imgproc.exe --gui data\scene.pgm` on Windows. **Analysis lab** opens a separate preview.
-Closing the window discards the preview. Apply result records one undo action and replayable commands.
+Closing the window discards the preview. Apply records one undo action and replayable commands.
 Mouse wheel zooms the panels together. Drag to pan. Fit resets the viewport.
 
 | View | Controls and interpretation |
 |---|---|
-| Filter comparison | Treat the current image as the clean reference. Adjust noise and seed. Six filters use one noisy copy. Green marks best scores and fastest time. Click an output or use the selector, then apply or export all six rows to CSV. |
-| Canny stages | Adjust sigma, low and high or choose a preset. The preview shows the five stages and final edge count. Low must be below high. |
-| LBP texture | A is the current image. Open another PGM as B, rotate A into B, or use the original. Choose Basic, rotation invariant or uniform. Hover inside A to inspect the 3×3 neighbourhood and code. L1 and chi-square measure descriptor differences. |
-| Before / after | Original on the left and current on the right. Drag the divider or use its slider, right-drag to pan. Hover for pixel values. Difference heatmap uses dark blue through red to yellow. Matching dimensions are required. |
+| Filters | Treat the current image as the clean reference. Adjust noise and seed. Six filters use one noisy copy. Green marks best scores and fastest time. Click an output or use the selector, then apply or export all six rows to CSV. |
+| Canny | Adjust sigma, low and high or choose a preset. The preview shows the five stages and final edge count. Low must be below high. |
+| LBP | A is the current image. Open another PGM as B, rotate A into B, or use the original. Choose Basic, rotation invariant or uniform. Hover inside A to inspect the 3×3 neighbourhood and code. L1 and chi-square measure descriptor differences. |
+| Compare | Original on the left and current on the right. Drag the divider or use its slider, right-drag to pan. Hover for pixel values. Difference heatmap uses dark blue through red to yellow. Matching dimensions are required. |
+
+| Pixel | Click any point for its replicated 3×3 neighbourhood, mean, sorted median, Gaussian weights, Sobel components and Canny decision. The sigma slider also changes Canny smoothing. |
+| Region | Drag with the left mouse button to measure a rectangle. Right drag pans. The histogram and Sobel edge density use the current crop. Quality metrics compare the same rectangle in the original when sizes match. |
+| Tracking | Set thresholds in Canny. Next step follows one more layer of weak neighbours. Play, Pause and Reset control the demonstration. Red marks strong edges, yellow pending pixels and green connected weak pixels. |
+| Trials | Pick Current (including your own PGM), Smooth, Edges or Texture. Choose the seed, density, filter, size and metric. The 18 results share one noisy input per density. Use the full experiment for repeated timing measurements. |
+
+The last four views only inspect the image. Close returns to the editor without changing its history.
+
+![Seeded trials across densities](docs/images/lab_trials.png)
 
 ![Shared noise and six outputs](docs/images/lab_filters.png)
 
@@ -70,7 +79,9 @@ Mouse wheel zooms the panels together. Drag to pan. Fit resets the viewport.
 Up, Down and On/off rebuild the sequence from the original. Apply appends a new step. A failure
 leaves the current image and both stacks intact. Export history saves the effective script. Disabled
 lines appear as comments and stay inactive on replay. A saved, unchanged image includes its save command,
-so check the target before replaying. Quote file names containing `#`.
+so check the target before replaying. If the source has changed or disappeared at export,
+keep the generated .sourceN.pgm beside the script and replay from the same working directory.
+For an unchanged source, keep the original input file available. Quote file names containing `#`.
 
 **Console equivalents.** Use menu 6 for the two new medians or menu 16 for the commands below.
 The photo study is additional to the required experiment, which remains unchanged.
@@ -228,14 +239,14 @@ User interaction, core processing and file handling live in separate modules:
 | `src/samples.c/.h` | deterministic sample-image generator |
 | `src/viewer.c/.h` | all screen output of results: ASCII preview, histogram chart, history listing, operation list, Win32 side-by-side image window, image drawing shared with the GUI |
 | `src/memcheck.c/.h` | leak / heap-corruption report for `build.bat memcheck` builds |
-| `tests/test_main.c` | 127 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
+| `tests/test_main.c` | 140 automated tests (incl. fuzz and end-to-end menu tests); `tests/data/` holds the test PGM files |
 | `tools/gui_check.ps1` | drives the graphical interface automatically (see §5) |
 
 ---
 
 ## 5. Testing
 
-`.\build.bat test` (or `make test`) runs **127 tests**: normal, boundary and invalid-input
+`.\build.bat test` (or `make test`) runs **140 tests**: normal, boundary and invalid-input
 cases. They cover every example the specification requires:
 
 | Required test | Test IDs |
@@ -276,6 +287,10 @@ actual result and PASS/FAIL for every test.
 | T108–T109 | the GUI's operation form: every operation gets one box per parameter and its example values apply; the boxes give exactly the operation a script line gives (empty optional boxes, a gap, a missing parameter, a non-number) |
 | T110–T114 | history precision, mixed ranges, seed validation, percentages and tiny sigma |
 | T115–T127 | median algorithms, CSV and comparison, pipeline changes and rollback, stage previews |
+| T128–T129 | malformed PGM input and replay after overwriting the source |
+| T130–T136 | pixel arithmetic, region selection, tracking and seeded comparisons |
+| T137–T138 | duplicate image names and perfect reconstructions |
+| T139–T140 | allocation failures during Canny, history updates and loading |
 
 ### Mutation testing (how good are the tests?)
 
@@ -357,6 +372,14 @@ commit is shown in the repository's *Actions* tab and by the badge at the top of
 
 ## 6. Experiment
 
+Run **.\imgproc.exe --verify-experiment** from the project root to check the supplied default experiment without writing files.
+An optional directory argument selects a different run of the default configuration.
+The verifier regenerates noise twice per seed and compares the six-decimal quality fields, the 66 representative
+PGM images and four Canny outputs. It checks timing row identities and valid timing values. Exact clock readings vary.
+It also checks the presence of the plan and summary files. A mismatch returns a nonzero exit code.
+
+Use a fresh directory when collecting new measurements. The command below replaces the measurements under results.
+
 ```powershell
 .\imgproc.exe --experiment results      # measurements (about 6 s)
 python tools\plot_results.py            # charts -> results\plots
@@ -367,6 +390,10 @@ python tools\plot_results.py            # charts -> results\plots
 * Clean images: `data/smooth.pgm` (smooth regions), `data/edges.pgm` (sharp boundaries,
   thin bars), `data/texture.pgm` (fine texture). All are generated deterministically.
   `--experiment OUTDIR a.pgm b.pgm ...` runs the same experiment on your own images.
+  Custom IDs start with the input position (001, 002, ...). The configuration maps IDs to paths.
+* A perfect reconstruction is recorded as inf. New summaries list perfect_count, average finite PSNR values
+  and use only pairs with both values finite. All-perfect groups show inf with no standard deviation.
+  The supplied original experiment has no perfect rows. Its original raw data and timing records are retained.
 * Noise densities 5%, 10%, 20%. For every image and density the measurement is repeated with
   **10 independent noise seeds** (seed = base + 1000·image + 100·density + s, recorded). Each
   noisy image is filtered by every configuration, so comparisons are **paired**.

@@ -77,7 +77,7 @@
   (ASCII P2 and binary P5), applies sequences of geometric, intensity, filtering, edge-detection and texture
   operations with multi-level undo/redo, analyses images with statistics, histograms and quality metrics, and saves the
   results. A replayable operation history, script and batch modes and an optional Windows graphical interface share one
-  operation table. Correctness is checked by 127 automated tests (all passing), a memory check of 11 scenarios
+  operation table. Correctness is checked by 140 automated tests (all passing), a memory check of 11 scenarios
   (0 leaked blocks) and mutation testing (39 of 39 inserted bugs detected). In the required experiment, mean and median filters
   were compared on three images at 5%, 10% and 20% salt-and-pepper noise with 10 noise seeds each. The median filter
   removed impulse noise far better than the mean filter, and the 3&times;3 median kept detail better than the 5&times;5
@@ -105,7 +105,7 @@
   <li style="list-style:none">Appendix A &ndash; Reproducing the results</li>
   <li style="list-style:none">Appendix B &ndash; Per-image experiment results</li>
   <li style="list-style:none">Appendix C &ndash; Submission contents</li>
-  <li style="list-style:none">Appendix D &ndash; Analysis lab</li>
+  <li style="list-style:none">Appendix D &ndash; Analysis lab and reproducibility</li>
 </ol>
 
 <!-- ============================== 1 ============================== -->
@@ -368,22 +368,23 @@ replayable pipeline, session log and statistics in the status bar. Screenshot ta
 <code>build.bat test</code> (or <code>make test</code>) builds and runs all tests. It also writes <code>docs/TEST_RESULTS.md</code>, which
 lists the input, expected result, actual result and pass/fail status of every test. Every expected value was fixed in advance, and
 many come from hand calculation (filters, LBP, equalization, bilinear resize, adaptive threshold, SSIM, statistics).
-<strong>All 127 tests pass</strong>; the specification asks for at least 15. Table&nbsp;3 shows the distribution of the tests, and
+<strong>All 140 tests pass</strong>; the specification asks for at least 15. Table&nbsp;3 shows the distribution of the tests, and
 Table&nbsp;4 lists the tests that cover each example required by the specification.</p>
 <div class="two">
 <div>
-<div class="tcap">Table 3. Tests by category (127, all PASS)</div>
+<div class="tcap">Table 3. Tests by category (140, all PASS)</div>
 <table>
 <thead><tr><th>Category</th><th class="n">Tests</th><th>Category</th><th class="n">Tests</th></tr></thead>
 <tbody>
-<tr><td>file I/O</td><td class="n">23</td><td>end-to-end (real program)</td><td class="n">6</td></tr>
+<tr><td>file I/O</td><td class="n">24</td><td>end-to-end (real program)</td><td class="n">6</td></tr>
 <tr><td>geometry</td><td class="n">14</td><td>edge</td><td class="n">6</td></tr>
 <tr><td>intensity</td><td class="n">10</td><td>optional extensions</td><td class="n">4</td></tr>
 <tr><td>extras beyond the spec.</td><td class="n">10</td><td>robustness / fuzzing</td><td class="n">3</td></tr>
-<tr><td>session (undo/redo/reset)</td><td class="n">8</td><td>noise</td><td class="n">3</td></tr>
+<tr><td>session (undo/redo/reset)</td><td class="n">9</td><td>noise</td><td class="n">3</td></tr>
 <tr><td>filter</td><td class="n">8</td><td>metrics, statistics</td><td class="n">2 + 2</td></tr>
 <tr><td>LBP</td><td class="n">7</td><td>GUI form, history</td><td class="n">2 + 1</td></tr>
-<tr><td>Regression</td><td class="n">5</td><td>Analysis lab</td><td class="n">13</td></tr>
+<tr><td>Regression</td><td class="n">5</td><td>Analysis lab</td><td class="n">20</td></tr>
+<tr><td>Experiment</td><td class="n">2</td><td>Allocation failures</td><td class="n">2</td></tr>
 </tbody>
 </table>
 <p class="small">The suite contains normal cases (correct results), boundary cases (1&times;1 and 2&times;2 images, constant images, crop exactly at the border, maxval&nbsp;15, ties in LBP and adaptive
@@ -710,7 +711,7 @@ check per-image results before drawing conclusions.</p>
 <div class="pagebreak"></div>
 <h2 style="margin-top:0">Appendix A &ndash; Reproducing the results</h2>
 <p>Windows with the Visual Studio C++ build tools (<code>build.bat</code> finds <code>cl.exe</code> automatically):</p>
-<pre>.\build.bat test                   # build (/W4 /WX) and run all 127 tests
+<pre>.\build.bat test                   # build (/W4 /WX) and run all 140 tests
 .\imgproc.exe --experiment results # experiment + Canny study (about 6 s)
 python tools\plot_results.py       # charts in results\plots (matplotlib)
 .\build.bat memcheck               # memory check -&gt; docs\MEMORY_CHECK.md
@@ -764,7 +765,7 @@ time) are in <code>results/experiment_summary.md</code>, and the raw rows are in
 <tr><td>1</td><td>All C source and header files</td><td><code>src/</code> (25 <code>.c</code>, 24 <code>.h</code>), <code>tests/test_main.c</code>, <code>build.bat</code>, <code>Makefile</code></td></tr>
 <tr><td>2</td><td>README</td><td><code>README.md</code> (building, running, dependencies, example commands and menu session)</td></tr>
 <tr><td>3</td><td>Sample input files and test data</td><td><code>data/</code> (8 generated images and 3 photographs), <code>tests/data/</code> (23 test files), <code>scripts/</code></td></tr>
-<tr><td>4</td><td>Test document</td><td><code>CS3005_Project1_Test_Document.pdf</code> (input, expected, actual, PASS/FAIL for 127 tests, memory check, mutation testing); also <code>docs/TEST_RESULTS.md</code></td></tr>
+<tr><td>4</td><td>Test document</td><td><code>CS3005_Project1_Test_Document.pdf</code> (input, expected, actual, PASS/FAIL for 140 tests, memory check, mutation testing); also <code>docs/TEST_RESULTS.md</code></td></tr>
 <tr><td>5</td><td>Experiment configurations and raw results</td><td><code>results/experiment_config.txt</code>, <code>results/*.csv</code>, <code>results/images/</code>, <code>results/canny/</code>, <code>results/plots/</code></td></tr>
 <tr><td>6</td><td>Technical report</td><td><code>CS3005_Project1_Report.pdf</code> (this document)</td></tr>
 <tr><td>7</td><td>Contribution table and AI-use statement</td><td><code>CS3005_Project1_Contributions_and_AI_Use.pdf</code>; Sections 10&ndash;11</td></tr>
@@ -786,9 +787,9 @@ and the lowest errors and time. The preview leaves the session unchanged until A
 On success, the old image and list move to the undo stack together. Applying a filter comparison adds two replay commands
 (noise and filter) in one undo action. In the command prompt, <code>step 2 edit amedian 7</code> replaces step 2.
 A disabled step is exported as a comment. The script retains enough digits to distinguish close Canny thresholds.</p>
-<p>Canny stages shows the five stages of Section 8. In LBP texture, compare the scene with its 90&deg; rotation.
+<p>Canny shows the five stages of Section 8. In LBP, compare the scene with its 90&deg; rotation.
 The L1 distance falls from 0.435204 in basic mode to 0 in rotation-invariant mode. This demonstrates agreement of descriptors.
-The hover panel traces the eight comparisons from the top left. Before / after supports a movable divider and an absolute
+The hover panel traces the eight comparisons from the top left. Compare supports a movable divider and an absolute
 difference heatmap when the sizes match. Mixed ranges use rounded 0&ndash;255 samples.</p>
 <div class="pagebreak"></div>
 <h2>Appendix D (continued) &ndash; Photographic comparisons</h2>
@@ -828,5 +829,25 @@ a shorter running time for K=9. The two implementations agreed on all 27 speed t
 </tbody></table>
 <p>The histogram was faster at all three sizes here. Sorting ran first. Cache state and system load may affect the ratios.
 The other window sizes and timings are available in <code>results/photos/speed.csv</code>.</p>
+<div class="pagebreak"></div>
+<h2>Appendix D (continued) &ndash; Interactive analysis and verification</h2>
+<p><strong>Pixel.</strong> Click a pixel to see the nine samples, their sum, the sorted median, the Gaussian weights and
+the Sobel responses. The fixed 3&times;3 Gaussian example and the wider Canny smoothing kernel serve different purposes.
+For the numbers 0 through 8 arranged in rows, the centre has mean and median 4. Sobel yields Gx = 2 and Gy = 6 (T130).</p>
+<p><strong>Region.</strong> A drag selects an inclusive rectangle. Its histogram uses 256 normalized bins. Edge density
+is the fraction of pixels with Sobel magnitude at least 20 in the crop. When dimensions match, the same coordinates
+in the original provide the reference for MSE, PSNR and SSIM. A geometric transformation can change what those coordinates represent.</p>
+<p><strong>Tracking.</strong> Each step expands one layer from the strong edges through 8-connected weak neighbours.
+On the scene image at 1.4 and 10/25 the queue and the production stack produced identical masks (T135).</p>
+<figure><img src="../docs/images/lab_trials.png" style="width:82%" alt="Trials on the edges image">
+<figcaption>Figure D2. Trials compares six filters at three densities. Each column uses a shared noisy image.
+This single-seed preview is separate from the ten-seed study in Section 7.</figcaption></figure>
+<h3>Verification and recovery</h3>
+<p><code>imgproc --verify-experiment</code> reproduced all 630 quality rows and four Canny settings. It checked
+1,620 timing records without requiring equal clock readings. Perfect runs are counted separately in new summaries.
+Only finite PSNR pairs enter the confidence intervals. No perfect runs occurred in the original data.</p>
+<p>T129 reproduced a negative twice after overwriting the source. The exported script loads a snapshot when the
+input has changed. T139 and T140 simulated 17 allocation failures during processing and history updates and six
+during loading. The previous image remained available in all cases. Codex assisted with these updates and checks.</p>
 </body>
 </html>
